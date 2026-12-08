@@ -1,0 +1,9 @@
+services:
+  frontend:
+    build:
+      context: ../quiz-app-frontend
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${QUIZHUB_WEB_PORT:-5173}:8080"

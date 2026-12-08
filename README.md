@@ -24,6 +24,16 @@ Invoke-RestMethod http://localhost:8080/actuator/health/readiness
 
 `APP_ALLOWED_ORIGINS` defaults to `http://localhost:5173`. Compose binds the application to loopback and sets `APP_AUTH_COOKIE_SECURE=false` for local HTTP. Set it to `true` for HTTPS deployments and configure the actual frontend origin. Use `docker compose down` to stop the stack while retaining its volume.
 
+## Include the browser client
+
+Keep the frontend checkout at `../quiz-app-frontend`. With the same JAR and environment variables, run:
+
+```powershell
+docker compose -f compose.yaml -f compose.web.yaml up --build -d
+```
+
+Open `http://localhost:5173`. The frontend serves the compiled app and proxies API requests to Spring Boot on the Compose network. Set `QUIZHUB_WEB_PORT` and update `APP_ALLOWED_ORIGINS` to use another port. Stop all three services with `docker compose -f compose.yaml -f compose.web.yaml down`. The database volume is retained.
+
 ## Operations
 
 Swagger UI is available at `/swagger-ui.html`. Readiness checks the database. Liveness is available at `/actuator/health/liveness`. Deploy first against a fresh Flyway-managed schema or an independently reviewed migration baseline.
