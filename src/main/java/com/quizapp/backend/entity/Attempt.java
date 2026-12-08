@@ -19,7 +19,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.ColumnDefault;
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -71,7 +70,6 @@ public class Attempt {
     @Column(name = "duration_sec")
     private Integer durationSec;
 
-    @CreationTimestamp
     @ColumnDefault("now()")
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
