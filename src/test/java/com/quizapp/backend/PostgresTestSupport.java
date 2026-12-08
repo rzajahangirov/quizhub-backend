@@ -26,5 +26,7 @@ public abstract class PostgresTestSupport {
         registry.add("spring.datasource.username", DATABASE::getUsername);
         registry.add("spring.datasource.password", DATABASE::getPassword);
         registry.add("app.jwt.secret", () -> TEST_SIGNING_KEY);
+        registry.add("app.auth.cookie-secure", () -> true);
+        registry.add("app.cors.allowed-origins", () -> "http://localhost:5173");
     }
 }
