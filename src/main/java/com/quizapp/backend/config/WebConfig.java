@@ -19,7 +19,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("Authorization", "Content-Type", "If-Match")
-                .exposedHeaders("Retry-After", "ETag")
+                .exposedHeaders("Retry-After", "ETag", "X-Request-Id")
                 .allowCredentials(true)
                 .maxAge(3600);
     }

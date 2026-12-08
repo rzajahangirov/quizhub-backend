@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,14 +31,15 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     @Override
     @Transactional
     public Issued issue(Teacher teacher) {
-        return create(teacher, UUID.randomUUID(), clock.instant().plus(LIFETIME));
+        Instant now = timestamp();
+        return create(teacher, UUID.randomUUID(), now, now.plus(LIFETIME));
     }
 
     @Override
     @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public Issued rotate(String token) {
         RefreshToken previous = lockedToken(token).orElseThrow(RefreshTokenServiceImpl::invalidSession);
-        Instant now = clock.instant();
+        Instant now = timestamp();
         if (previous.getRevokedAt() != null) {
             tokens.revokeFamily(previous.getFamilyId(), now);
             throw invalidSession();
@@ -47,13 +49,19 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         }
 
         previous.setRevokedAt(now);
-        return create(previous.getUser(), previous.getFamilyId(), previous.getExpiresAt());
+        return create(previous.getUser(), previous.getFamilyId(), now, previous.getExpiresAt());
     }
 
     @Override
     @Transactional
     public void revoke(String token) {
-        lockedToken(token).ifPresent(record -> tokens.revokeFamily(record.getFamilyId(), clock.instant()));
+        lockedToken(token).ifPresent(record -> tokens.revokeFamily(record.getFamilyId(), timestamp()));
+    }
+
+    @Override
+    @Transactional
+    public void removeExpired() {
+        tokens.deleteExpiredBatch(timestamp());
     }
 
     private Optional<RefreshToken> lockedToken(String raw) {
@@ -66,15 +74,20 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
                 .flatMap(teacher -> tokens.findByTokenHash(hash));
     }
 
-    private Issued create(Teacher teacher, UUID family, Instant expiresAt) {
+    private Issued create(Teacher teacher, UUID family, Instant createdAt, Instant expiresAt) {
         String raw = opaqueTokens.generate();
         var record = new RefreshToken();
         record.setUser(teacher);
         record.setFamilyId(family);
         record.setTokenHash(opaqueTokens.hash(raw));
+        record.setCreatedAt(createdAt);
         record.setExpiresAt(expiresAt);
         tokens.save(record);
         return new Issued(teacher, raw, expiresAt);
+    }
+
+    private Instant timestamp() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static InvalidCredentialsException invalidSession() {

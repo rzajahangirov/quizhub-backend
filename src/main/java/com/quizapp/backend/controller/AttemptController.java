@@ -3,6 +3,7 @@ package com.quizapp.backend.controller;
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
+import com.quizapp.backend.security.RateLimits;
 import com.quizapp.backend.service.AttemptService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AttemptController {
     private final AttemptService attempts;
+    private final RateLimits limits;
 
     @GetMapping
     public ResponseEntity<ResponseDto<AttemptDtos.Progress>> progress(Principal principal, @PathVariable UUID id) {
@@ -28,8 +30,12 @@ public class AttemptController {
     @PutMapping("/answers/{questionId}")
     public ResponseEntity<ResponseDto<AttemptDtos.Saved>> save(Principal principal, @PathVariable UUID id,
             @PathVariable UUID questionId, @Valid @RequestBody AttemptDtos.Save input) {
+        UUID attemptIdentity = UUID.fromString(principal.getName());
+        if (id.equals(attemptIdentity)) {
+            limits.require(RateLimits.Policy.SAVE, attemptIdentity.toString());
+        }
         return ResponseEntity.ok(ApiResponse.success(
-                attempts.save(UUID.fromString(principal.getName()), id, questionId, input.optionId())));
+                attempts.save(attemptIdentity, id, questionId, input.optionId())));
     }
 
     @PostMapping("/submit")

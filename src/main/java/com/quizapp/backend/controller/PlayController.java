@@ -6,6 +6,8 @@ import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.service.PlayService;
 import com.quizapp.backend.service.AnalyticsService;
+import com.quizapp.backend.security.RateLimits;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -21,6 +23,7 @@ import java.util.List;
 public class PlayController {
     private final PlayService play;
     private final AnalyticsService analytics;
+    private final RateLimits limits;
 
     @GetMapping
     public ResponseEntity<ResponseDto<AttemptDtos.Preview>> preview(@PathVariable String code) {
@@ -34,7 +37,9 @@ public class PlayController {
 
     @PostMapping("/start")
     public ResponseEntity<ResponseDto<AttemptDtos.Started>> start(@PathVariable String code,
-                                                                   @Valid @RequestBody AttemptDtos.Start input) {
+                                                                   @Valid @RequestBody AttemptDtos.Start input,
+                                                                   HttpServletRequest request) {
+        limits.require(RateLimits.Policy.START, request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(play.start(code, input.playerName())));
     }

@@ -4,6 +4,7 @@ import com.quizapp.backend.payloads.ApiError;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +50,29 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiError> notFound(ResourceNotFoundException failure) {
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", failure.getMessage());
+    }
+
+    @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.servlet.NoHandlerFoundException.class})
+    ResponseEntity<ApiError> missingEndpoint() {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Endpoint not found");
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ApiError> unsupportedMethod() {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Method not allowed");
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ApiError> unsupportedContentType() {
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "Unsupported content type");
+    }
+
+    @ExceptionHandler(RateLimitException.class)
+    ResponseEntity<ApiError> rateLimited(RateLimitException failure) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(failure.retryAfterSeconds()))
+                .body(ApiError.of("RATE_LIMITED", failure.getMessage()));
     }
 
     @ExceptionHandler({InvalidCredentialsException.class, BadCredentialsException.class})

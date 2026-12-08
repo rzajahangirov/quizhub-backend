@@ -7,7 +7,9 @@ import com.quizapp.backend.dtos.user.response.UserResponseDto;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.security.RefreshCookies;
+import com.quizapp.backend.security.RateLimits;
 import com.quizapp.backend.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -32,6 +34,7 @@ import java.util.UUID;
 public class AuthController {
     private final AuthService auth;
     private final RefreshCookies cookies;
+    private final RateLimits limits;
 
     @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResponseDto<UserResponseDto>> register(@Valid @RequestBody RegisterRequestDto request) {
@@ -39,7 +42,9 @@ public class AuthController {
     }
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ResponseDto<AuthResponseDto>> login(@Valid @RequestBody LoginRequestDto request) {
+    public ResponseEntity<ResponseDto<AuthResponseDto>> login(@Valid @RequestBody LoginRequestDto request,
+                                                              HttpServletRequest httpRequest) {
+        limits.require(RateLimits.Policy.LOGIN, httpRequest.getRemoteAddr());
         return session(auth.login(request));
     }
 
