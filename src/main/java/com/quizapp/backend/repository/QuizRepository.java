@@ -21,7 +21,7 @@ public interface QuizRepository extends JpaRepository<Quiz, UUID> {
     @Query("select q from Quiz q where q.id = :id and q.owner.id = :ownerId")
     Optional<Quiz> lockOwned(UUID id, UUID ownerId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select q from Quiz q where q.code = :code and q.status = :status")
     Optional<Quiz> lockByCodeAndStatus(String code, QuizStatus status);
 

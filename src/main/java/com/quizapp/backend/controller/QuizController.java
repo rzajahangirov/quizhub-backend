@@ -1,5 +1,7 @@
 package com.quizapp.backend.controller;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
 import com.quizapp.backend.dtos.quiz.QuizDtos;
 import com.quizapp.backend.enums.QuizStatus;
 import com.quizapp.backend.payloads.ApiResponse;
@@ -19,6 +21,7 @@ import java.security.Principal;
 import java.util.UUID;
 
 @RestController
+@SecurityRequirement(name = "bearerAuth")
 @RequestMapping("/api/v1/quizzes")
 @RequiredArgsConstructor
 public class QuizController {

@@ -1,5 +1,7 @@
 package com.quizapp.backend.controller;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
@@ -15,6 +17,7 @@ import java.security.Principal;
 import java.util.UUID;
 
 @RestController
+@SecurityRequirement(name = "attemptBearer")
 @RequestMapping("/api/v1/attempts/{id}")
 @RequiredArgsConstructor
 public class AttemptController {

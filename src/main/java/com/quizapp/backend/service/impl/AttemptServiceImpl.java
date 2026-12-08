@@ -99,10 +99,11 @@ public class AttemptServiceImpl implements AttemptService {
 
     @Override
     @Transactional
-    public void expireDue() {
+    public int expireDue() {
         Instant now = now();
-        attempts.lockDue(now, now.minus(AttemptFinalizer.UNTIMED_LIFETIME), EXPIRY_BATCH)
-                .forEach(attempt -> finalizer.settleIfDue(attempt, now));
+        var due = attempts.lockDue(now, now.minus(AttemptFinalizer.UNTIMED_LIFETIME), EXPIRY_BATCH);
+        due.forEach(attempt -> finalizer.settleIfDue(attempt, now));
+        return due.size();
     }
 
     private LockedAttempt checkedAttempt(UUID identity, UUID id) {

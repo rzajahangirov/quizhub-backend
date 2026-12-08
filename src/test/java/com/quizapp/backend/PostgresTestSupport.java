@@ -16,6 +16,10 @@ public abstract class PostgresTestSupport {
         return database;
     }
 
+    protected static PostgreSQLContainer database() {
+        return DATABASE;
+    }
+
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DATABASE::getJdbcUrl);

@@ -9,6 +9,7 @@ import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.security.RefreshCookies;
 import com.quizapp.backend.security.RateLimits;
 import com.quizapp.backend.service.AuthService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -49,6 +50,7 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
+    @SecurityRequirement(name = "refreshCookie")
     public ResponseEntity<ResponseDto<AuthResponseDto>> refresh(
             @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
             @CookieValue(name = RefreshCookies.NAME, required = false) String token) {
@@ -66,6 +68,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<ResponseDto<UserResponseDto>> me(Principal principal) {
         return ResponseEntity.ok(ApiResponse.success(auth.profile(UUID.fromString(principal.getName()))));
     }

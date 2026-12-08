@@ -10,5 +10,5 @@ public interface AttemptService {
     AttemptDtos.Result submit(UUID identity, UUID attemptId);
     AttemptDtos.Result result(UUID identity, UUID attemptId);
     void abandon(UUID identity, UUID attemptId);
-    void expireDue();
+    int expireDue();
 }
