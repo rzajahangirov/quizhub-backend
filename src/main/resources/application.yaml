@@ -1,10 +1,11 @@
 server:
   port: 8080
-  error:
-    include-message: never
-    include-stacktrace: never
 
 spring:
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
   autoconfigure:
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   application:

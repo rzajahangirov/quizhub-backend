@@ -12,6 +12,22 @@ Install Java 21 and start Docker. The Maven Wrapper runs unit tests and PostgreS
 
 On Linux or macOS use `./mvnw verify`.
 
+## Run against local PostgreSQL
+
+Start PostgreSQL and create an empty database named `quiz_app_db`, owned by the role you will use to connect. Flyway creates the schema when the backend starts. In a PowerShell window opened at the backend root, set the connection and local browser settings.
+
+```powershell
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/quiz_app_db'
+$env:SPRING_DATASOURCE_USERNAME = 'postgres'
+$env:SPRING_DATASOURCE_PASSWORD = [pscredential]::new('postgres', (Read-Host 'PostgreSQL password' -AsSecureString)).GetNetworkCredential().Password
+$env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$env:APP_AUTH_COOKIE_SECURE = 'false'
+$env:APP_ALLOWED_ORIGINS = 'http://localhost:5173'
+.\mvnw.cmd spring-boot:run
+```
+
+Check `http://localhost:8080/actuator/health/readiness` for `UP`. In another terminal at the frontend root, run `npm ci` and `npm run dev`, then open `http://localhost:5173`. If that port is occupied, set `QUIZHUB_WEB_PORT` in the frontend terminal and use the matching origin in the backend terminal.
+
 ## Local Compose stack
 
 Build the executable JAR with Maven, then set `DB_PASSWORD` and a random `JWT_SECRET` of at least 32 bytes in the shell environment. Compose starts the backend and a database with a named volume.
