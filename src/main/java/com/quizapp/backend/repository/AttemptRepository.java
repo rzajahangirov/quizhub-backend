@@ -1,17 +1,25 @@
 package com.quizapp.backend.repository;
 
 import com.quizapp.backend.entity.Attempt;
+import com.quizapp.backend.enums.AttemptStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
+    Page<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Pageable pageable);
+    List<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Sort sort);
+
     @Query("select a.id from Attempt a where a.accessTokenHash = :hash and a.accessExpiresAt > :now")
     Optional<UUID> findActiveIdentity(String hash, Instant now);
 

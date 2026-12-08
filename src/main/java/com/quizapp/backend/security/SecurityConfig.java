@@ -43,7 +43,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/play/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/play/*", "/api/v1/play/*/leaderboard").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/play/*/start").permitAll()
                         .requestMatchers("/api/v1/attempts/**").hasRole("ATTEMPT")
                         .requestMatchers("/api/v1/auth/me", "/api/v1/quizzes", "/api/v1/quizzes/**").hasRole("TEACHER")

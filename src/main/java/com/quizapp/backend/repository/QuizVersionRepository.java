@@ -1,6 +1,7 @@
 package com.quizapp.backend.repository;
 
 import com.quizapp.backend.entity.QuizVersion;
+import com.quizapp.backend.enums.QuizStatus;
 import com.quizapp.backend.enums.VersionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,6 +16,7 @@ import java.util.UUID;
 public interface QuizVersionRepository extends JpaRepository<QuizVersion, UUID> {
     Optional<QuizVersion> findByQuizIdAndStatus(UUID quizId, VersionStatus status);
     Optional<QuizVersion> findByIdAndQuizId(UUID id, UUID quizId);
+    Optional<QuizVersion> findByQuizCodeAndQuizStatusAndStatus(String code, QuizStatus quizStatus, VersionStatus status);
     Optional<QuizVersion> findFirstByQuizIdOrderByVersionNumberDesc(UUID quizId);
     List<QuizVersion> findByQuizIdOrderByVersionNumberDesc(UUID quizId);
 

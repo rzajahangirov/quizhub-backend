@@ -1,9 +1,11 @@
 package com.quizapp.backend.controller;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
+import com.quizapp.backend.dtos.analytics.AnalyticsDtos;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.service.PlayService;
+import com.quizapp.backend.service.AnalyticsService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -11,15 +13,23 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/play/{code}")
 @RequiredArgsConstructor
 public class PlayController {
     private final PlayService play;
+    private final AnalyticsService analytics;
 
     @GetMapping
     public ResponseEntity<ResponseDto<AttemptDtos.Preview>> preview(@PathVariable String code) {
         return ResponseEntity.ok(ApiResponse.success(play.preview(code)));
+    }
+
+    @GetMapping("/leaderboard")
+    public ResponseEntity<ResponseDto<List<AnalyticsDtos.LeaderboardEntry>>> leaderboard(@PathVariable String code) {
+        return ResponseEntity.ok(ApiResponse.success(analytics.leaderboard(code)));
     }
 
     @PostMapping("/start")
