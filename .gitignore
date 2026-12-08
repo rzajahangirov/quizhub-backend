@@ -41,3 +41,4 @@ uploads/
 *.log
 .env
 .env.*
+/SENIOR_DEVELOPER_GUIDELINES.md
