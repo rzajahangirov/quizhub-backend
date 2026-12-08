@@ -7,4 +7,8 @@ import java.util.UUID;
 public interface AttemptService {
     AttemptDtos.Progress progress(UUID identity, UUID attemptId);
     AttemptDtos.Saved save(UUID identity, UUID attemptId, UUID questionId, UUID optionId);
+    AttemptDtos.Result submit(UUID identity, UUID attemptId);
+    AttemptDtos.Result result(UUID identity, UUID attemptId);
+    void abandon(UUID identity, UUID attemptId);
+    void expireDue();
 }

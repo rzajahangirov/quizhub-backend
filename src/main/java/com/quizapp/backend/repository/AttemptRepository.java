@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,4 +18,14 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Attempt a where a.id = :id")
     Optional<Attempt> lockById(UUID id);
+
+    @Query(value = """
+            select * from attempts
+            where status = 'IN_PROGRESS'
+              and (expires_at <= :now or (expires_at is null and started_at <= :abandonedBefore))
+            order by coalesce(expires_at, started_at + interval '24 hours'), id
+            limit :size
+            for update skip locked
+            """, nativeQuery = true)
+    List<Attempt> lockDue(Instant now, Instant abandonedBefore, int size);
 }

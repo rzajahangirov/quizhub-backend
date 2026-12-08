@@ -31,4 +31,22 @@ public class AttemptController {
         return ResponseEntity.ok(ApiResponse.success(
                 attempts.save(UUID.fromString(principal.getName()), id, questionId, input.optionId())));
     }
+
+    @PostMapping("/submit")
+    public ResponseEntity<ResponseDto<AttemptDtos.Result>> submit(Principal principal, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(attempts.submit(UUID.fromString(principal.getName()), id)));
+    }
+
+    @PostMapping("/abandon")
+    public ResponseEntity<Void> abandon(Principal principal, @PathVariable UUID id) {
+        attempts.abandon(UUID.fromString(principal.getName()), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/result")
+    public ResponseEntity<ResponseDto<AttemptDtos.Result>> result(Principal principal, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(attempts.result(UUID.fromString(principal.getName()), id)));
+    }
 }

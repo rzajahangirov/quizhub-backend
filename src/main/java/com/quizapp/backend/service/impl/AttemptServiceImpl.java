@@ -9,6 +9,7 @@ import com.quizapp.backend.exception.InvalidCredentialsException;
 import com.quizapp.backend.exception.ResourceNotFoundException;
 import com.quizapp.backend.repository.AttemptAnswerRepository;
 import com.quizapp.backend.repository.AttemptRepository;
+import com.quizapp.backend.service.AttemptFinalizer;
 import com.quizapp.backend.service.AttemptService;
 import com.quizapp.backend.service.AttemptViews;
 import lombok.RequiredArgsConstructor;
@@ -16,41 +17,41 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class AttemptServiceImpl implements AttemptService {
+    private static final int EXPIRY_BATCH = 100;
+
     private final AttemptRepository attempts;
     private final AttemptAnswerRepository answers;
     private final AttemptViews views;
+    private final AttemptFinalizer finalizer;
     private final Clock clock;
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public AttemptDtos.Progress progress(UUID identity, UUID attemptId) {
-        requireIdentity(identity, attemptId);
-        Attempt attempt = attempts.findById(attemptId).orElseThrow(AttemptServiceImpl::notFound);
+        var locked = checkedAttempt(identity, attemptId);
+        Attempt attempt = locked.attempt();
+        Instant now = locked.now();
         var stored = answers.findByAttemptIdOrderByQuestionPositionAsc(attemptId);
         int saved = (int) stored.stream().filter(answer -> answer.getOptionId() != null).count();
-        return new AttemptDtos.Progress(attemptId, attempt.getStatus(), clock.instant(), attempt.getExpiresAt(),
+        return new AttemptDtos.Progress(attemptId, attempt.getStatus(), now, attempt.getExpiresAt(),
                 AttemptViews.quiz(attempt.getQuizVersion(), attempt.getTotalQuestions()), saved,
                 attempt.getTotalQuestions(), views.questions(attempt.getQuizVersion().getId(), stored));
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public AttemptDtos.Saved save(UUID identity, UUID attemptId, UUID questionId, UUID optionId) {
-        requireIdentity(identity, attemptId);
-        Attempt attempt = attempts.lockById(attemptId).orElseThrow(AttemptServiceImpl::notFound);
-        var now = clock.instant();
-        if (!now.isBefore(attempt.getAccessExpiresAt())) {
-            throw new InvalidCredentialsException("Attempt token has expired");
-        }
-        var deadline = attempt.getExpiresAt() == null
-                ? attempt.getStartedAt().plus(Duration.ofHours(24)) : attempt.getExpiresAt();
-        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS || !now.isBefore(deadline)) {
+        var locked = checkedAttempt(identity, attemptId);
+        Attempt attempt = locked.attempt();
+        Instant now = locked.now();
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
             throw new ConflictException("The attempt no longer accepts answers");
         }
 
@@ -67,10 +68,68 @@ public class AttemptServiceImpl implements AttemptService {
                 attempt.getTotalQuestions());
     }
 
-    private static void requireIdentity(UUID identity, UUID attemptId) {
-        if (!attemptId.equals(identity)) {
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public AttemptDtos.Result submit(UUID identity, UUID attemptId) {
+        var locked = checkedAttempt(identity, attemptId);
+        Attempt attempt = locked.attempt();
+        Instant now = locked.now();
+        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
+            finalizer.submit(attempt, now);
+        }
+        return result(attempt);
+    }
+
+    @Override
+    @Transactional
+    public void abandon(UUID identity, UUID attemptId) {
+        var locked = checkedAttempt(identity, attemptId);
+        Attempt attempt = locked.attempt();
+        Instant now = locked.now();
+        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
+            AttemptFinalizer.abandon(attempt, now);
+        }
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public AttemptDtos.Result result(UUID identity, UUID attemptId) {
+        return result(checkedAttempt(identity, attemptId).attempt());
+    }
+
+    @Override
+    @Transactional
+    public void expireDue() {
+        Instant now = now();
+        attempts.lockDue(now, now.minus(AttemptFinalizer.UNTIMED_LIFETIME), EXPIRY_BATCH)
+                .forEach(attempt -> finalizer.settleIfDue(attempt, now));
+    }
+
+    private LockedAttempt checkedAttempt(UUID identity, UUID id) {
+        if (!id.equals(identity)) {
             throw notFound();
         }
+        Attempt attempt = attempts.lockById(id).orElseThrow(AttemptServiceImpl::notFound);
+        Instant now = now();
+        if (!now.isBefore(attempt.getAccessExpiresAt())) {
+            throw new InvalidCredentialsException("Attempt token has expired");
+        }
+        finalizer.settleIfDue(attempt, now);
+        return new LockedAttempt(attempt, now);
+    }
+
+    private AttemptDtos.Result result(Attempt attempt) {
+        if (attempt.getStatus() != AttemptStatus.SUBMITTED && attempt.getStatus() != AttemptStatus.TIMED_OUT) {
+            throw new ConflictException("The attempt has no scored result");
+        }
+        return views.result(attempt, answers.findByAttemptIdOrderByQuestionPositionAsc(attempt.getId()));
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private record LockedAttempt(Attempt attempt, Instant now) {
     }
 
     private static ResourceNotFoundException notFound() {
