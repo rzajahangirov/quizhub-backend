@@ -4,84 +4,117 @@ import com.quizapp.backend.dtos.auth.request.LoginRequestDto;
 import com.quizapp.backend.dtos.auth.request.RegisterRequestDto;
 import com.quizapp.backend.dtos.auth.response.AuthResponseDto;
 import com.quizapp.backend.dtos.user.response.UserResponseDto;
-import com.quizapp.backend.entity.User;
-import com.quizapp.backend.enums.RoleType;
+import com.quizapp.backend.entity.Teacher;
+import com.quizapp.backend.exception.BusinessRuleException;
 import com.quizapp.backend.exception.DuplicateResourceException;
 import com.quizapp.backend.exception.InvalidCredentialsException;
-import com.quizapp.backend.payloads.ApiResponse;
-import com.quizapp.backend.payloads.AuthError;
-import com.quizapp.backend.payloads.ResponseDto;
-import com.quizapp.backend.repository.UserRepository;
+import com.quizapp.backend.exception.ResourceNotFoundException;
+import com.quizapp.backend.repository.TeacherRepository;
 import com.quizapp.backend.security.JwtService;
 import com.quizapp.backend.service.AuthService;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.modelmapper.ModelMapper;
+import com.quizapp.backend.service.RefreshTokenService;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Implementation of {@link AuthService} handling user registration and login.
- */
-@Service
-@RequiredArgsConstructor
-@Slf4j
-public class AuthServiceImpl implements AuthService {
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.UUID;
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
-    private final ModelMapper modelMapper;
+@Service
+public class AuthServiceImpl implements AuthService {
+    private final TeacherRepository teachers;
+    private final PasswordEncoder passwords;
+    private final JwtService jwt;
+    private final RefreshTokenService refreshTokens;
+    private final String missingAccountHash;
+
+    public AuthServiceImpl(TeacherRepository teachers, PasswordEncoder passwords,
+                           JwtService jwt, RefreshTokenService refreshTokens) {
+        this.teachers = teachers;
+        this.passwords = passwords;
+        this.jwt = jwt;
+        this.refreshTokens = refreshTokens;
+        this.missingAccountHash = passwords.encode(UUID.randomUUID().toString());
+    }
 
     @Override
     @Transactional
-    public ResponseDto<AuthResponseDto> register(RegisterRequestDto request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new DuplicateResourceException(AuthError.EMAIL_ALREADY_EXISTS.getMessage());
+    public UserResponseDto register(RegisterRequestDto request) {
+        int bytes = passwordBytes(request.password());
+        if (bytes < 12 || bytes > 72) {
+            throw new BusinessRuleException("Password must be between 12 and 72 UTF-8 bytes");
         }
+        String email = normalizeEmail(request.email());
+        if (teachers.existsByEmail(email)) {
+            throw duplicateEmail();
+        }
+        var teacher = new Teacher();
+        teacher.setName(request.name());
+        teacher.setEmail(email);
+        teacher.setPasswordHash(passwords.encode(request.password()));
+        try {
+            return user(teachers.saveAndFlush(teacher));
+        } catch (DataIntegrityViolationException failure) {
+            if (failure.getCause() instanceof ConstraintViolationException constraint
+                    && "uq_users_email".equals(constraint.getConstraintName())) {
+                throw duplicateEmail();
+            }
+            throw failure;
+        }
+    }
 
-        User user = User.builder()
-                .name(request.getName())
-                .surname(request.getSurname())
-                .email(request.getEmail())
-                .password(passwordEncoder.encode(request.getPassword()))
-                .role(RoleType.USER)
-                .build();
+    @Override
+    public Session login(LoginRequestDto request) {
+        if (passwordBytes(request.password()) > 72) {
+            throw new InvalidCredentialsException("Invalid credentials");
+        }
+        Teacher teacher = teachers.findByEmail(normalizeEmail(request.email())).orElse(null);
+        String hash = teacher == null ? missingAccountHash : teacher.getPasswordHash();
+        if (!passwords.matches(request.password(), hash) || teacher == null) {
+            throw new InvalidCredentialsException("Invalid credentials");
+        }
+        return session(refreshTokens.issue(teacher));
+    }
 
-        userRepository.save(user);
-        log.info("New user registered: {}", user.getEmail());
+    @Override
+    public Session refresh(String token) {
+        return session(refreshTokens.rotate(token));
+    }
 
-        String token = jwtService.generateToken(user.getEmail());
-
-        AuthResponseDto authResponse = AuthResponseDto.builder()
-                .token(token)
-                .user(modelMapper.map(user, UserResponseDto.class))
-                .build();
-
-        return ApiResponse.success(authResponse, "Registration successful");
+    @Override
+    public void logout(String token) {
+        refreshTokens.revoke(token);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ResponseDto<AuthResponseDto> login(LoginRequestDto request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new InvalidCredentialsException(
-                        AuthError.INVALID_CREDENTIALS.getMessage()));
+    public UserResponseDto profile(UUID teacherId) {
+        return teachers.findById(teacherId).map(AuthServiceImpl::user)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found"));
+    }
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new InvalidCredentialsException(AuthError.INVALID_CREDENTIALS.getMessage());
-        }
+    private Session session(RefreshTokenService.Issued issued) {
+        Teacher teacher = issued.teacher();
+        var response = new AuthResponseDto(jwt.issue(teacher.getId()), "Bearer", jwt.lifetimeSeconds(), user(teacher));
+        return new Session(response, issued.token(), issued.expiresAt());
+    }
 
-        log.info("User logged in: {}", user.getEmail());
+    private static UserResponseDto user(Teacher teacher) {
+        return new UserResponseDto(teacher.getId(), teacher.getName(), teacher.getEmail(), teacher.getRole());
+    }
 
-        String token = jwtService.generateToken(user.getEmail());
+    private static String normalizeEmail(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
 
-        AuthResponseDto authResponse = AuthResponseDto.builder()
-                .token(token)
-                .user(modelMapper.map(user, UserResponseDto.class))
-                .build();
+    private static int passwordBytes(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length;
+    }
 
-        return ApiResponse.success(authResponse, "Login successful");
+    private static DuplicateResourceException duplicateEmail() {
+        return new DuplicateResourceException("This email is already registered");
     }
 }

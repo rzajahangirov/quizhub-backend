@@ -1,75 +1,63 @@
 package com.quizapp.backend.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
-import java.util.function.Function;
+import java.util.UUID;
 
-/**
- * Service responsible for JWT token generation and validation.
- */
 @Service
 public class JwtService {
+    private static final String ISSUER = "quizhub";
+    private static final String AUDIENCE = "quizhub-api";
 
-    @Value("${app.jwt.secret}")
-    private String secret;
+    private final Clock clock;
+    private final Duration lifetime;
+    private final SecretKey key;
+    private final JwtParser parser;
 
-    @Value("${app.jwt.expiration-ms}")
-    private long expirationMs;
-
-    /**
-     * Generates a JWT token for the given email (subject).
-     */
-    public String generateToken(String email) {
-        return Jwts.builder()
-                .subject(email)
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(getSigningKey())
-                .compact();
+    public JwtService(Clock clock, @Value("${app.jwt.secret}") String secret,
+                      @Value("${app.jwt.access-lifetime:PT15M}") Duration lifetime) {
+        this.clock = clock;
+        this.lifetime = lifetime;
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.parser = Jwts.parser().verifyWith(key)
+                .requireIssuer(ISSUER).requireAudience(AUDIENCE)
+                .clock(() -> Date.from(clock.instant()))
+                .build();
     }
 
-    /**
-     * Extracts the email (subject) from the token.
-     */
-    public String extractEmail(String token) {
-        return extractClaim(token, Claims::getSubject);
+    public String issue(UUID teacherId) {
+        Instant now = clock.instant();
+        return Jwts.builder().issuer(ISSUER).audience().add(AUDIENCE).and()
+                .subject(teacherId.toString()).issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(lifetime)))
+                .signWith(key, Jwts.SIG.HS256).compact();
     }
 
-    /**
-     * Validates the token against the provided UserDetails.
-     */
-    public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String email = extractEmail(token);
-        return email.equals(userDetails.getUsername()) && !isTokenExpired(token);
+    public UUID teacherId(String token) {
+        var signed = parser.parseSignedClaims(token);
+        if (!Jwts.SIG.HS256.getId().equals(signed.getHeader().getAlgorithm())) {
+            throw new JwtException("Unsupported access token algorithm");
+        }
+        Claims claims = signed.getPayload();
+        if (claims.getExpiration() == null || claims.getSubject() == null) {
+            throw new JwtException("Missing required access token claims");
+        }
+        return UUID.fromString(claims.getSubject());
     }
 
-    /**
-     * Checks whether the token has expired.
-     */
-    public boolean isTokenExpired(String token) {
-        return extractClaim(token, Claims::getExpiration).before(new Date());
-    }
-
-    private <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = Jwts.parser()
-                .verifyWith(getSigningKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-        return claimsResolver.apply(claims);
-    }
-
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(
-                java.util.Base64.getEncoder().encodeToString(secret.getBytes()));
-        return Keys.hmacShaKeyFor(keyBytes);
+    public long lifetimeSeconds() {
+        return lifetime.toSeconds();
     }
 }

@@ -1,23 +1,8 @@
 package com.quizapp.backend.dtos.user.response;
 
-import com.quizapp.backend.enums.RoleType;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.quizapp.backend.enums.UserRole;
 
-/**
- * Response DTO for user information returned in API responses.
- */
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class UserResponseDto {
+import java.util.UUID;
 
-    private Long id;
-    private String name;
-    private String surname;
-    private String email;
-    private RoleType role;
+public record UserResponseDto(UUID id, String name, String email, UserRole role) {
 }
