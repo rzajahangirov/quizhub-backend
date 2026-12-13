@@ -13,3 +13,11 @@
 ## Delivery and contract
 
 The OpenAPI 3.1 document is serialized as JSON-compatible YAML so repository scripts can validate it without a new runtime dependency. Operations with `x-contract-detail: proposed` describe planned surface and aren't a claim of implemented IO. The delivery status records verified implementations and deviations. Optional external providers expose explicit unavailable state. Test fixtures are enabled only in Vite development/test mode using `VITE_PRODUCT_V2_MOCK=true`.
+
+## Integrated revision 2.0.0-rc.2
+
+- Typed answers use the existing attempt capability. Legacy results retain question counts, and v2 adds exact point totals, grade status and delayed review. Optional per-question practice feedback locks that answer after its first save. Classroom attempts stay out of public standings.
+- Live uses persisted PostgreSQL state and authenticated polling. Participant tokens remain in headers, and the host uses the account JWT. The client uses the server sequence and round deadline after reconnect.
+- The existing CSV and stats routes retain their v1 contract. The additive insights, XLSX and PDF routes accept version, mode, classroom, assignment and UTC dates. CSV import accepts the published template and applies an expiring preview to the selected draft atomically.
+- Images are locally stored PNG/JPEG, read by their owner or the authorized attempt or learner. AI authoring supports bounded document preview and an optional OpenAI provider. Without configuration, generation responds with HTTP 503 and `AI_NOT_CONFIGURED`.
+- The specification is identical to the source document. The acceptance table records gaps and verification evidence for each repository.

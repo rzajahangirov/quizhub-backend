@@ -1,63 +1,80 @@
-# Product Expansion v2 delivery status
+# QuizHub v2 — Backend çatdırılma vəziyyəti
 
-Backend baseline `3e49eba5faa7b6b088904c6081713cfc1dd8658b` on `origin/main` was clean. Existing Flyway migrations were V1–V5. The baseline Maven verify passed 34 tests. Frontend contract handoff `653fe83` preceded backend implementation. Contract 2.0.0-rc.1 SHA-256 `73D907BB4424412F88B82358F6C45AD87B0E7ED71DC24C102DC0DE1CF80A7051`.
+## Budaq və müqavilə
 
-## B1 learner accounts and catalog
+- Budaq `feature/product-expansion-v2`, baza `3e49eba5faa7b6b088904c6081713cfc1dd8658b`. Hər iki başlanğıc iş qovluğu təmiz idi.
+- Test olunan frontend mənbə commit-i `d1aa2310cbd1bdc4d1db938a82d1108fe8ed3ed2`, backend mənbə commit-i `8fc09cffdeeea845cec37cace29703b9709d4b40`. Bu status commit-i sənədləşdirmə üçündür.
+- Frontend handoff `653fe83` ilə API `2.0.0-rc.1` donduruldu. İlkin SHA-256 `73d907bb4424412f88b82358f6c45ad87b0e7ed71dc24c102dc0de1cf80a7051`.
+- İnteqrasiya [OpenAPI 2.0.0-rc.2](api/product-expansion-v2.openapi.yaml) ilə uzlaşdırılıb. SHA-256 `a9e3cd3315c07f2114f997ef76951766cc9588139de3f513c70c0c0fe62dd4c2`. Hər iki nüsxə eynidir. 98 yolun JSON strukturu, lokal istinadları və path parametrləri yoxlanıb.
+- [Spesifikasiya](PRODUCT_EXPANSION_V2.md) mənbə sənədi ilə eynidir. [API qərarları](PRODUCT_EXPANSION_DECISIONS.md) və [canlı protokol](api/live-events.md) seçilən davranışı izah edir.
 
-Migrations V6 and V7 add student and administrator role values, learner profiles, quiz policy snapshots, catalog moderation marker, bookmarks, ratings, and student attempt ownership. The local verify targeted Flyway V7 and passed 35 tests with zero failures, errors or skips. Existing data remains unlisted by default. Existing guest token play and teacher access are covered by the original tests.
+## Miqrasiyalar
 
-| Acceptance | Status | Evidence or remaining work |
+| ID | Dəyişiklik |
+|---|---|
+| V6–V7 | Rollar, tələbə profili, açıq kataloq siyasəti, reytinq, seçilmişlər və hesabla bağlı cəhd |
+| V8–V9 | Tipli suallar və cavablar, xal və regrade tarixçəsi, işarələmə, sual bankı |
+| V10 | Bir viktorina üzrə unikal sıralama krediti və nailiyyətlər |
+| V11 | Sinif, üzvlər, sabit tapşırıq alıcıları və paralel cəhd limiti |
+| V12 | Canlı sessiyalar, turlar, iştirakçılar və qəbul edilən cavablar |
+| V13 | Bildiriş, moderasiya, kateqoriya/etiket, media, CSV önbaxışı, AI işləri |
+
+V1–V5 üzərində hazırlanmış iki viktorina və iki cəhd olan ayrıca PostgreSQL veritabanı V13-ə keçdi. Hər iki say yüksəltmədən dərhal sonra əvvəlki dəyərdə qaldı. Testcontainers təmiz sxemi də yaratdı. [DBML əlaqələri](product-expansion-v2.dbml) və [əməliyyat parametrləri](PRODUCT_OPERATIONS.md).
+
+## Yoxlama
+
+Başlanğıc backend yoxlaması 34 test, frontend yoxlaması 10 vahid test və iki real Chrome v1 ssenarisi ilə keçdi. Frontend handoff 10 vahid test, production build və beş mock Chrome ssenarisi ilə təsdiqləndi. Backend işi həmin handoff GitHub-a göndərildikdən sonra başladı.
+
+| Əmr | Nəticə |
+|---|---|
+| `mvnw.cmd -o -B -ntp verify` | 45 keçdi, 0 uğursuz, 0 buraxıldı. PostgreSQL Testcontainers və vahid testlər. |
+| `npm test` | 10 keçdi, 0 uğursuz. |
+| `npm run build` | TypeScript yoxlaması və Vite production build keçdi. |
+| `npm run test:e2e -- --config playwright.mock.config.ts --workers=1` | 5 keçdi, 0 uğursuz, 0 buraxıldı. Ayrı fixture rejimi. |
+| `npm run test:e2e -- e2e/quizhub.spec.ts --workers=1` | 2 keçdi, 0 uğursuz, 0 buraxıldı. Real Chrome, qonaq/resume/CSV və server taymeri. |
+| `npm run test:e2e -- e2e/product-expansion.spec.ts --workers=1` | 3 keçdi, 0 uğursuz, 0 buraxıldı. Real Chrome, mobil reytinq və məşq, CSV/XLSX/PDF, sinif qiyməti və canlı reconnect. |
+
+Mock və real Chrome yoxlamaları ayrı icra edildi. Real rejim lokal PostgreSQL və server API-si ilə işləyirdi. 4 paralel işçi ilə kataloq və sıralamaya 12 lokal sorğunun hamısı HTTP 200 qaytardı. Bu ölçüdə median 134,5 ms, maksimum 293 ms oldu.
+
+## Qəbul meyarları
+
+| ID | Status | Sübut və qalan hissə |
 |---|---|---|
-| V2-001 | DONE | Baselines, clean worktrees and contract recorded. |
-| V2-002 | DONE | Student role and teacher API isolation tested. |
-| V2-003 | DONE | Registration, ownership, login and token rotation tested. |
-| V2-004 | PARTIAL | Current public publication and archive isolation tested. More filter and page edge cases pending. |
-| V2-005 | DONE | Bookmarks and ratings tested with ownership and completion requirements. |
-| V2-006 | PARTIAL | Owner-scoped bank editing and atomic copy-on-use tested. Bank import pending. |
-| V2-007 | DONE | Seven question types, server validation and scoring, backward-compatible guest option payload. |
-| V2-008 | DONE | Exact threshold, weighted score and grading isolation verified. |
-| V2-009 | PARTIAL | Policy storage, admission, student attempt limits and pool snapshot. Delayed review gate implemented. Boundary tests pending. |
-| V2-010 | PARTIAL | Practice mode and account resume. Typed autosave, flags, locked per-question practice feedback and reconnect verified. Text autosave is save-on-blur. |
-| V2-011 | PARTIAL | Period totals, categories, streak, goals and history. Weighted finalized attempt readings added. |
-| V2-012 | PARTIAL | Six global metrics, deterministic SQL sort, consent, period, minimum samples and own rank. Full tie/property matrix pending. |
-| V2-013 | DONE | Unique logical quiz credits, concurrent finalization, guest exclusion and moderation filtering. |
-| V2-014 | PARTIAL | UTC streak, goal progress and six deduplicated personal awards. Classroom/live awards pending. |
-| V2-015 | DONE | Invite rotation, approval, idempotent join, owner/student isolation and historical grades. |
-| V2-016 | DONE | Pinned version, recipient snapshot, optional late cutoff and concurrent admission tested. |
-| V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook, BEST/LATEST, excused and CSV available. Direct notification pending. |
-| V2-018 | DONE | Owner lobby, unique PIN, bounded join, roster privacy and credential reconnect. |
-| V2-019 | DONE | Round locking, persisted answer, duplicate retry, deadline and reveal gates. |
-| V2-020 | PARTIAL | Polling snapshots and persisted deterministic podium tested on PostgreSQL. Browser integration pending. |
-| V2-021 | PARTIAL | Filtered insights, weighted outcomes, denominators and duration statistics. Option distribution and version comparison pending. |
-| V2-022 | PARTIAL | Atomic typed CSV import to draft plus real XLSX/PDF exports. Bank import and classroom XLSX/PDF pending. |
-| V2-023 | PARTIAL | PNG/JPEG upload, protected reads and reference deletion checks. WebP is unsupported. |
-| V2-024 | PARTIAL | Bounded server timeline, 30-day cleanup and visibility signal. Additional browser signals pending. |
-| V2-025 | PARTIAL | Assignment and grade notifications, membership approval, achievements, moderation and private inbox. Live invites pending. |
-| V2-026 | PARTIAL | Topic and PDF/DOCX authoring, review/apply, real no-provider mode and deterministic provider tests. Optional guidance and external provider verification pending. |
-| V2-027 | PARTIAL | Admin role, privacy-safe dashboard, content reports and hide/reinstate. Account suspension and moderation integration matrix pending. |
-| V2-028 | PARTIAL | Baseline Maven, frontend build, unit tests and legacy Chrome. Real v2 integration and migration upgrade pending. |
-| V2-029 | PARTIAL | Frontend handoff pushed. Backend feature delivery in progress. |
+| V2-001 | DONE | Hər iki baza SHA-sı, təmiz iş qovluqları, v1 API və miqrasiyalar sənədləşdirilib. |
+| V2-002 | DONE | Tələbə, müəllim və admin marşrutları ayrılıb. Qonaq axını və rol rədd cavabları yoxlanıb. |
+| V2-003 | DONE | Tələbə qeydiyyatı, hesabla bağlı cəhd, tarixçə, giriş və cəhd tokeninin yenilənməsi yoxlanıb. |
+| V2-004 | PARTIAL | Açıq dərc edilmiş kataloq, kateqoriya, dil, səviyyə, rejim və etiket filtrləri işləyir. Müddət və sual tipi filtrləri qalır. |
+| V2-005 | DONE | Seçilmişlər və tamamlanmış cəhddən sonra bir hesab reytinqi serverdə yoxlanır. |
+| V2-006 | PARTIAL | Müəllimə məxsus bank, sual reviziyası və müstəqil qaralama surəti yoxlanıb. Bank üzrə toplu idxal və köçürmə qalır. |
+| V2-007 | DONE | Yeddi tip üçün validasiya və server hesablaması, əvvəlki dördvariantlı sual üzrə geriyə uyğunluq yoxlanıb. |
+| V2-008 | DONE | Çəkilər, qismən esse xalı, boş cavab, keçid həddi və rəsmi statistikadan gözləyən qiymətin çıxarılması yoxlanıb. |
+| V2-009 | PARTIAL | Tarix aralığı, parol, cəhd limiti, hovuz, icmal gecikməsi və dərc edilmiş parametrlər işləyir. Bütün sərhəd kombinasiyalarının testi qalır. |
+| V2-010 | PARTIAL | Məşq, cavabın saxlanması, işarələmə, bərpa, rəy və server kilidi yoxlanıb. Mətn sahələri fokusdan çıxanda saxlanır. Debounce qalır. |
+| V2-011 | PARTIAL | Real dövr göstəriciləri, tarixçə, kateqoriya, UTC aktivlik və məqsədlər işləyir. Sinif/tapşırıq filtrləri və hər viktorina üzrə şəxsi rekord qalır. |
+| V2-012 | PARTIAL | Altı SQL metrikası, opt-in/opt-out, səhifələmə, minimum nümunə, sabit tie-break və öz mövqeyi işləyir. Tam tie-break və dövr sərhədləri matrisi qalır. |
+| V2-013 | DONE | Paralel yekunlaşmada bir viktorina üzrə bir kredit, qonaq istisnası və moderasiya filtri yoxlanıb. |
+| V2-014 | PARTIAL | UTC streak, günlük məqsəd və idempotent nailiyyətlər işləyir. Gün dəyişməsi və bütün nailiyyət hədləri üçün test matrisi qalır. |
+| V2-015 | DONE | Dəvət rotasiyası, təsdiq, sinifdən çıxış, təkrar qoşulma və üzvlük izolyasiyası yoxlanıb. |
+| V2-016 | DONE | Dərc edilmiş versiya və alıcılar sabitlənir. Paralel start, limit və şəxsi nəticə yoxlanıb. |
+| V2-017 | PARTIAL | BEST/LATEST, EXCUSED, gecikmə, esse reviziyası, düzəliş tarixi, bildiriş və CSV işləyir. Sinif üzrə XLSX/PDF və ətraflı drill-down qalır. |
+| V2-018 | DONE | PIN/QR, iştirakçı limiti, yalnız host idarəsi və iştirakçı tokeni ilə bərpa işləyir. |
+| V2-019 | DONE | Server deadline, idempotent cavab, gec cavabın rəddi, reveal, next, finish və cancel keçidləri saxlanır. |
+| V2-020 | DONE | İki Chrome iştirakçısı, yenidən qoşulma və saxlanılmış podium. Realtime üçün HTTP polling seçilib. |
+| V2-021 | PARTIAL | Versiya, tarix, rejim, sinif/tapşırıq filtrləri və normallaşdırılmış müddət/xal hesabatı. Suallar üzrə variant paylanması və müqayisə ekranı qalır. |
+| V2-022 | PARTIAL | CSV şablonu, önbaxış və atomik idxal, real müəllim XLSX/PDF və sinif CSV. Sinif üçün digər fayl formatları və bank idxalı qalır. |
+| V2-023 | PARTIAL | PNG/JPEG yükləmə, müəllim və cəhd üzrə qorunan görüntü, istinad edilən şəkil üçün silmə rəddi. WebP və canlı oyun media görünüşü qalır. |
+| V2-024 | PARTIAL | Razılıq bildirişi, üç məhdud hadisə tipi, müəllim timeline və 30 günlük saxlanma müddəti. Ehtimal edilən təkrar bağlantı və unusual timing siqnalları qalır. |
+| V2-025 | PARTIAL | Tapşırıq, qiymət və nailiyyət dedupe, şəxsi inbox, oxundu və hamısını oxu işləyir. Canlı dəvət bildirişi qalır. |
+| V2-026 | PARTIAL | Mövzu və PDF/DOCX təklifi, önbaxış, müəllim tətbiqi, deterministik provayder testi və HTTP 503. Real provayder yoxlaması açar tələb edir. Könüllü qiymət və analitika köməyi qalır. |
+| V2-027 | PARTIAL | Ayrı admin rolu, şəxsi məlumatı məhdud baxış, şikayət və açıq viktorina moderasiyası. Hesab dayandırma və tam moderasiya brauzer ssenarisi qalır. |
+| V2-028 | DONE | V1–V5 bazasının V13-ə yüksəldilməsi və aşağıdakı testlər ayrı mühitdə yoxlanıb. |
+| V2-029 | DONE | Hər iki feature budağının mənbə və status commitləri GitHub-a göndərilir. Sahibin review mərhələsi qalır. |
 
-## B2 typed questions and grading
+## Lokal rejim
 
-Migrations V8 and V9 add versioned question content, per-attempt typed answers and flags, weighted scoring, grading history and teacher question banks. Stable option identifiers use a private random namespace per question. Flyway V9 Maven verify passed 38 tests with zero failures, errors or skips. PostgreSQL covers typed bank copy isolation, grading rights, revision conflicts, pending exclusion and regrade.
+CSV idxalı üçün Commons CSV 1.14.1, XLSX ixracı üçün Apache POI 6.0.0, PDF ixracı və mətn çıxarışı üçün PDFBox 3.0.8 istifadə olunur. Könüllü AI konfiqurasiyası backend mühitində `AI_PROVIDER`, `AI_MODEL` və `AI_API_KEY` ilə verilir.
 
-## B3 ranked credits and personal awards
-
-V10 persists score facts once per learner and logical quiz. Rankings use high-precision PostgreSQL arithmetic, terminal grades, current consent and moderation. Personal badges are reconciled idempotently when the owner opens their achievements. Flyway V10 Maven verify passed 39 tests with zero failures, errors or skips. The concurrent test submits two separate attempts for the same quiz and confirms one credit.
-
-## B4 classrooms and assignments
-
-V11 stores classrooms, enrolment, assignment recipient snapshots and assignment attempts. The recipient and assignment rows are locked during start, with a partial unique index for active attempts. Assignment results are excluded from public quiz standings and catalog activity. Maven verify passed 40 tests with zero failures, errors or skips. The classroom test covers two concurrent starts, final grade persistence after leaving and formula-safe CSV output.
-
-## B5 live sessions
-
-V12 stores live sessions, rounds, participant token hashes and immutable submissions. HTTP polling is the selected realtime transport. Teacher controls use the latest persisted sequence. The backend rejects stale commands, late answers and foreign credentials. Maven verify passed 41 tests with zero failures, errors or skips, including a two-participant PostgreSQL sequence and reconnect test.
-
-## B6 operations
-
-V13 adds local media storage, import previews, taxonomy, notifications, moderation and authoring jobs. Operations tests cover private media access, a referenced image deletion rejection, atomic CSV apply, PDF and XLSX decoding, advisory event dedupe, role isolation and the explicit HTTP 503 no-provider response. A deterministic provider covers successful and invalid output and validates DOCX extraction without network calls. Maven verify on Flyway V13 passed 44 tests with zero failures, errors or skips. See [product operations](PRODUCT_OPERATIONS.md) for endpoints and bounds.
-
-## B7 practice and integration contract
-
-The API reconciles typed review, persisted practice feedback, protected media, filtered exports, document preview and live polling in rc.2. PostgreSQL tests cover opt-in immediate practice feedback and idempotent answer locking, while public quiz leaderboards sort finalized attempts by normalized points. Maven verify passed 45 tests with zero failures, errors or skips.
+- Mock frontend üçün `npm ci` işlədin, PowerShell-də `$env:VITE_PRODUCT_V2_MOCK='true'` təyin edin və `npm run dev` başladın. Test fixture hesabları `student@quizhub.test` və `teacher@quizhub.test` ünvanlarından, fixture parolu `fixture-only-passphrase` dəyərindən istifadə edir.
+- Real rejim üçün backend prosesində `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` və `JWT_SECRET` dəyərlərini mühitdən və ya Git-in izləmədiyi lokal `.env` faylından verin. `mvnw.cmd spring-boot:run` işlədin. Frontend-də `$env:VITE_PRODUCT_V2_MOCK='false'`, `$env:QUIZHUB_PROXY_TARGET='http://127.0.0.1:8080'` və `npm run dev` istifadə edin. Ayrı Compose bazası üçün `mvnw.cmd -DskipTests package` işlədin. `DB_PASSWORD` və `JWT_SECRET` dəyərlərini mühitdə təyin edib `docker compose -p quizhub-v2-local up --build -d` ilə başladın.
+- Review üçün rollar və moderasiya, tarix sərhədləri, export məzmunu və real AI konfiqurasiyası yoxlanmalıdır. API açarsız işləyən rejim üçün xarici çağırış sayı sıfırdır.
+- `main` budaqları baza commitlərində qaldı. Merge və production deploy edilmədi. Təxirə salınan təhlükəsizlik və infrastruktur məsələləri bu təhvilə daxil edilməyib.
