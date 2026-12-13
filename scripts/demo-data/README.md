@@ -18,6 +18,9 @@ next to the repositories. Point the frontend at the demo backend (port 8090 by d
 port 5173, Vite refuses a second one in the same folder; serve a build instead with `npx vite build --mode demo`
 and `npx vite preview --mode demo --port 5174` (both origins are allowed by default).
 
+AI drafting and advice in the demo use `AI_PROVIDER`, `AI_API_KEY` and `AI_MODEL` from the backend `.env`
+when they are set there; the script passes them through the environment and does not copy them into `.env.demo`.
+
 What gets created:
 
 - 2 teachers, 7 students with public aliases and leaderboard consent, 1 admin

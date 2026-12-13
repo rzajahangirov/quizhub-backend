@@ -26,6 +26,16 @@ if (-not (Test-Path $envFile)) {
   ) | Set-Content -Path $envFile -Encoding ascii
 }
 
+# Reuse the developer's optional AI settings from .env through the process environment, so the key is not copied.
+$devEnv = Join-Path $root '.env'
+if (Test-Path $devEnv) {
+  foreach ($line in Get-Content $devEnv) {
+    if ($line -match '^\s*(AI_PROVIDER|AI_API_KEY|AI_MODEL)\s*=\s*(.*)$' -and -not [Environment]::GetEnvironmentVariable($Matches[1])) {
+      [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim().Trim('"').Trim("'"), 'Process')
+    }
+  }
+}
+
 if ($Reset) { docker compose -p $project --env-file $envFile down -v }
 if (-not (Test-Path 'target\quiz-app-backend-0.0.1-SNAPSHOT.jar')) { .\mvnw.cmd -B -ntp -DskipTests package }
 docker compose -p $project --env-file $envFile up -d --build
