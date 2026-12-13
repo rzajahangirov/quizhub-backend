@@ -38,7 +38,7 @@ public final class AttemptDtos {
 
     public record Question(UUID id, String text, int position, List<Choice> options, UUID selectedOptionId,
                            TypedQuestion.Type type, Integer points, String unit, TypedQuestion.Answer answer,
-                           boolean flagged, List<Choice> left, List<Choice> right) {
+                           boolean flagged, List<Choice> left, List<Choice> right, UUID mediaId) {
     }
 
     public record Started(UUID attemptId, String attemptToken, Instant serverTime, Instant expiresAt,

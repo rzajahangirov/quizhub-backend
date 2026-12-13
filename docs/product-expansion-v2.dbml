@@ -1,0 +1,281 @@
+Project QuizHubV2 {
+  database_type: 'PostgreSQL'
+  Note: 'Relationship view of the Flyway V13 schema. Flyway SQL is authoritative for column defaults, partial indexes, checks, and composite keys.'
+}
+
+Table users {
+  id uuid [pk]
+  role user_role
+}
+
+Table quizzes {
+  id uuid [pk]
+  owner_id uuid [ref: > users.id]
+  public_hidden boolean
+}
+
+Table quiz_versions {
+  id uuid [pk]
+  quiz_id uuid [ref: > quizzes.id]
+  product_settings jsonb
+  access_password_hash varchar(255)
+}
+
+Table questions {
+  id uuid [pk]
+  quiz_version_id uuid [ref: > quiz_versions.id]
+  product_question jsonb
+  answer_scope uuid
+  media_id uuid [ref: > media_assets.id]
+}
+
+Table options {
+  id uuid [pk]
+  question_id uuid [ref: > questions.id]
+}
+
+Table attempts {
+  id uuid [pk]
+  quiz_version_id uuid [ref: > quiz_versions.id]
+  student_id uuid [ref: > users.id]
+  assignment_id uuid
+  rank_eligible boolean
+  play_mode varchar(10)
+  grading_status varchar(10)
+  earned_points numeric(10,2)
+  max_points integer
+}
+
+Table attempt_answers {
+  id uuid [pk]
+  attempt_id uuid [ref: > attempts.id]
+  question_id uuid [ref: > questions.id]
+  option_id uuid [ref: > options.id]
+  product_answer jsonb
+  typed_question boolean
+  flagged boolean
+  earned_points numeric(10,2)
+  grade_revision integer
+  grade_feedback text
+}
+
+Table student_profiles {
+  user_id uuid [pk, ref: > users.id]
+  alias varchar(30)
+  leaderboard_opt_in boolean
+  daily_goal_type varchar(10)
+  daily_goal_value integer
+}
+
+Table quiz_bookmarks {
+  student_id uuid [ref: > student_profiles.user_id]
+  quiz_id uuid [ref: > quizzes.id]
+  indexes {
+    (student_id, quiz_id) [pk]
+  }
+}
+
+Table quiz_ratings {
+  student_id uuid [ref: > student_profiles.user_id]
+  quiz_id uuid [ref: > quizzes.id]
+  rating smallint
+  indexes {
+    (student_id, quiz_id) [pk]
+  }
+}
+
+Table manual_grade_history {
+  id uuid [pk]
+  attempt_answer_id uuid [ref: > attempt_answers.id]
+  grader_id uuid [ref: > users.id]
+  old_points numeric(10,2)
+  new_points numeric(10,2)
+  revision integer
+}
+
+Table attempt_events {
+  id uuid [pk]
+  attempt_id uuid [ref: > attempts.id]
+  event_type varchar(30)
+  occurred_at timestamptz
+}
+
+Table question_banks {
+  id uuid [pk]
+  owner_id uuid [ref: > users.id]
+  revision integer
+  archived boolean
+}
+
+Table bank_questions {
+  id uuid [pk]
+  bank_id uuid [ref: > question_banks.id]
+  revision integer
+  question jsonb
+  media_id uuid [ref: > media_assets.id]
+}
+
+Table ranked_credits {
+  student_id uuid [ref: > student_profiles.user_id]
+  quiz_id uuid [ref: > quizzes.id]
+  attempt_id uuid [unique, ref: > attempts.id]
+  earned_points numeric(10,2)
+  max_points integer
+  answered integer
+  correct integer
+  finished_at timestamptz
+  indexes {
+    (student_id, quiz_id) [pk]
+  }
+}
+
+Table student_achievements {
+  student_id uuid [ref: > student_profiles.user_id]
+  code varchar(32)
+  earned_at timestamptz
+  indexes {
+    (student_id, code) [pk]
+  }
+}
+
+Table classrooms {
+  id uuid [pk]
+  owner_id uuid [ref: > users.id]
+  invite_code varchar(12) [unique]
+  status varchar(10)
+  join_policy varchar(10)
+}
+
+Table classroom_members {
+  classroom_id uuid [ref: > classrooms.id]
+  student_id uuid [ref: > student_profiles.user_id]
+  status varchar(10)
+  indexes {
+    (classroom_id, student_id) [pk]
+  }
+}
+
+Table assignments {
+  id uuid [pk]
+  classroom_id uuid [ref: > classrooms.id]
+  quiz_version_id uuid [ref: > quiz_versions.id]
+  status varchar(10)
+  open_at timestamptz
+  due_at timestamptz
+  late_until timestamptz
+  attempts_allowed integer
+  grade_policy varchar(6)
+}
+
+Table assignment_recipients {
+  assignment_id uuid [ref: > assignments.id]
+  student_id uuid [ref: > student_profiles.user_id]
+  excused boolean
+  indexes {
+    (assignment_id, student_id) [pk]
+  }
+}
+
+Ref: attempts.(assignment_id, student_id) > assignment_recipients.(assignment_id, student_id)
+
+Table live_sessions {
+  id uuid [pk]
+  pin varchar(8) [unique]
+  owner_id uuid [ref: > users.id]
+  quiz_version_id uuid [ref: > quiz_versions.id]
+  state varchar(16)
+  sequence bigint
+}
+
+Table live_rounds {
+  id uuid [pk]
+  session_id uuid [ref: > live_sessions.id]
+  question_id uuid [ref: > questions.id]
+  round_number integer
+  deadline timestamptz
+  indexes {
+    (session_id, id) [unique]
+  }
+}
+
+Table live_participants {
+  id uuid [pk]
+  session_id uuid [ref: > live_sessions.id]
+  student_id uuid [ref: > student_profiles.user_id]
+  token_hash varchar(64) [unique]
+  indexes {
+    (session_id, id) [unique]
+  }
+}
+
+Table live_answers {
+  session_id uuid
+  round_id uuid
+  participant_id uuid
+  answer jsonb
+  points integer
+  correct boolean
+  indexes {
+    (round_id, participant_id) [pk]
+  }
+}
+
+Ref: live_answers.(session_id, round_id) > live_rounds.(session_id, id)
+Ref: live_answers.(session_id, participant_id) > live_participants.(session_id, id)
+
+Table notifications {
+  id uuid [pk]
+  recipient_id uuid [ref: > users.id]
+  type varchar(35)
+  resource_id uuid
+  dedupe_key varchar(150)
+  read_at timestamptz
+}
+
+Table quiz_reports {
+  id uuid [pk]
+  quiz_id uuid [ref: > quizzes.id]
+  reporter_id uuid [ref: > student_profiles.user_id]
+  status varchar(10)
+  resolved_by uuid [ref: > users.id]
+}
+
+Table quiz_moderation {
+  id uuid [pk]
+  quiz_id uuid [ref: > quizzes.id]
+  admin_id uuid [ref: > users.id]
+  hidden boolean
+}
+
+Table teacher_taxonomy {
+  owner_id uuid [ref: > users.id]
+  kind varchar(8)
+  normalized varchar(100)
+  name varchar(100)
+  indexes {
+    (owner_id, kind, normalized) [pk]
+  }
+}
+
+Table media_assets {
+  id uuid [pk]
+  owner_id uuid [ref: > users.id]
+  content_type varchar(20)
+  content bytea
+}
+
+Table question_imports {
+  id uuid [pk]
+  quiz_id uuid [ref: > quizzes.id]
+  owner_id uuid [ref: > users.id]
+  questions jsonb
+  expires_at timestamptz
+}
+
+Table ai_jobs {
+  id uuid [pk]
+  owner_id uuid [ref: > users.id]
+  status varchar(10)
+  purpose varchar(24)
+  suggestions jsonb
+}

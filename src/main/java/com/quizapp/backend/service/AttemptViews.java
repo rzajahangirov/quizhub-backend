@@ -45,7 +45,7 @@ public class AttemptViews {
             if (typed == null) {
                 return new AttemptDtos.Question(question.id(), question.text(), answer.getQuestionPosition(),
                         choices(question, answer), answer.getOptionId(), null, 1, null, null,
-                        answer.isFlagged(), null, null);
+                        answer.isFlagged(), null, null, null);
             }
             var matching = typed.type() == TypedQuestion.Type.MATCHING;
             return new AttemptDtos.Question(question.id(), question.text(), answer.getQuestionPosition(),
@@ -53,7 +53,7 @@ public class AttemptViews {
                     answer.getProductAnswer(), answer.isFlagged(),
                     matching ? labels(TypedScoring.ids(question.answerScope(), "left", typed.pairs().size()),
                             typed.pairs().stream().map(TypedQuestion.Pair::left).toList()) : null,
-                    matching ? choices(question, answer) : null);
+                    matching ? choices(question, answer) : null, typed.mediaId());
         }).toList();
     }
 

@@ -22,6 +22,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class Classrooms {
     private final JdbcClient jdbc;
+    private final Notifications notifications;
 
     public enum Join { OPEN, APPROVAL }
     public enum MemberStatus { PENDING, ACTIVE, REMOVED, LEFT }
@@ -131,6 +132,9 @@ public class Classrooms {
                 .param("id", id).param("student", student).param("status", input.status().name()).update();
         if (change != 1) {
             throw new ResourceNotFoundException("Pending or active membership not found");
+        }
+        if (input.status() == MemberStatus.ACTIVE) {
+            notifications.add(student, Notifications.Type.CLASSROOM_APPROVED, id, id.toString());
         }
     }
 

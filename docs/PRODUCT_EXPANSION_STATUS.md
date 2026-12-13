@@ -28,7 +28,13 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-018 | DONE | Owner lobby, unique PIN, bounded join, roster privacy and credential reconnect. |
 | V2-019 | DONE | Round locking, persisted answer, duplicate retry, deadline and reveal gates. |
 | V2-020 | PARTIAL | Polling snapshots and persisted deterministic podium tested on PostgreSQL. Browser integration pending. |
-| V2-021–027 | NOT_STARTED | Advanced operations, integrity, notifications, AI and moderation. |
+| V2-021 | PARTIAL | Filtered insights, weighted outcomes, denominators and duration statistics. Option distribution and version comparison pending. |
+| V2-022 | PARTIAL | Atomic typed CSV import to draft plus real XLSX/PDF exports. Bank import and classroom XLSX/PDF pending. |
+| V2-023 | PARTIAL | PNG/JPEG upload, protected reads and reference deletion checks. WebP is unsupported. |
+| V2-024 | PARTIAL | Bounded server timeline, 30-day cleanup and visibility signal. Additional browser signals pending. |
+| V2-025 | PARTIAL | Assignment and grade notifications, membership approval, achievements, moderation and private inbox. Live invites pending. |
+| V2-026 | PARTIAL | Topic and PDF/DOCX authoring, review/apply, real no-provider mode and deterministic provider tests. Optional guidance and external provider verification pending. |
+| V2-027 | PARTIAL | Admin role, privacy-safe dashboard, content reports and hide/reinstate. Account suspension and moderation integration matrix pending. |
 | V2-028 | PARTIAL | Baseline Maven, frontend build, unit tests and legacy Chrome. Real v2 integration and migration upgrade pending. |
 | V2-029 | PARTIAL | Frontend handoff pushed. Backend feature delivery in progress. |
 
@@ -47,3 +53,7 @@ V11 stores classrooms, enrolment, assignment recipient snapshots and assignment 
 ## B5 live sessions
 
 V12 stores live sessions, rounds, participant token hashes and immutable submissions. HTTP polling is the selected realtime transport. Teacher controls use the latest persisted sequence. The backend rejects stale commands, late answers and foreign credentials. Maven verify passed 41 tests with zero failures, errors or skips, including a two-participant PostgreSQL sequence and reconnect test.
+
+## B6 operations
+
+V13 adds local media storage, import previews, taxonomy, notifications, moderation and authoring jobs. Operations tests cover private media access, a referenced image deletion rejection, atomic CSV apply, PDF and XLSX decoding, advisory event dedupe, role isolation and the explicit HTTP 503 no-provider response. A deterministic provider covers successful and invalid output and validates DOCX extraction without network calls. Maven verify on Flyway V13 passed 44 tests with zero failures, errors or skips. See [product operations](PRODUCT_OPERATIONS.md) for endpoints and bounds.

@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 public class QuestionBanks {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
+    private final MediaAssets media;
 
     public record Bank(UUID id, String name, String description, int revision, boolean archived) {}
     public record Item(UUID id, int revision, TypedQuestion question) {}
@@ -93,7 +94,9 @@ public class QuestionBanks {
 
     public Item add(UUID owner, UUID id, TypedQuestion question) {
         mutable(owner, id);
-        return insert(id, TypedScoring.validate(question));
+        var clean = TypedScoring.validate(question);
+        media.requireOwner(owner, clean.mediaId());
+        return insert(id, clean);
     }
 
     public Item edit(UUID owner, UUID id, UUID qid, Edit input) {
@@ -102,9 +105,11 @@ public class QuestionBanks {
         if (current.revision() != input.revision()) {
             throw conflict();
         }
+        var clean = TypedScoring.validate(input.question());
+        media.requireOwner(owner, clean.mediaId());
         return jdbc.sql("""
                 update bank_questions set question = cast(:question as jsonb), revision = revision + 1 where id = :qid returning *
-                """).param("qid", qid).param("question", json.writeValueAsString(TypedScoring.validate(input.question())))
+                """).param("qid", qid).param("question", json.writeValueAsString(clean))
                 .query(this::item).single();
     }
 

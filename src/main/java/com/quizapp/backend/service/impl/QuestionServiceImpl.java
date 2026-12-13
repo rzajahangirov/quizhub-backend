@@ -39,6 +39,7 @@ public class QuestionServiceImpl implements QuestionService {
     private final QuizDraftAccess access;
     private final QuizViews views;
     private final QuestionBanks banks;
+    private final com.quizapp.backend.service.MediaAssets media;
     private final EntityManager persistence;
     private final Clock clock;
 
@@ -85,13 +86,22 @@ public class QuestionServiceImpl implements QuestionService {
         if (input.questionIds().isEmpty()) {
             throw new BusinessRuleException("Select at least one bank question");
         }
-        var selected = banks.select(teacher, input.questionIds());
+        return append(draft, banks.select(teacher, input.questionIds()));
+    }
+
+    @Override
+    public QuizDtos.Version importQuestions(UUID teacher, UUID quiz, int revision, List<com.quizapp.backend.dtos.product.TypedQuestion> content) {
+        return append(access.lockDraft(teacher, quiz, revision), content);
+    }
+
+    private QuizDtos.Version append(QuizVersion draft, List<com.quizapp.backend.dtos.product.TypedQuestion> selected) {
         long count = questions.countByQuizVersionId(draft.getId());
         if (count + selected.size() > 100) {
             throw new BusinessRuleException("A quiz can contain at most 100 questions");
         }
         int position = (int) count + 1;
         for (var typed : selected) {
+            media.requireOwner(draft.getQuiz().getOwner().getId(), typed.mediaId());
             var question = new Question();
             question.setQuizVersion(draft);
             question.setPosition(position++);
@@ -130,6 +140,7 @@ public class QuestionServiceImpl implements QuestionService {
             QuestionRules.validate(input.text(), input.options());
         } else {
             typed = TypedScoring.validate(typed);
+            media.requireOwner(draft.getQuiz().getOwner().getId(), typed.mediaId());
         }
         question.setTyped(typed);
         question.setText(input.text().strip());

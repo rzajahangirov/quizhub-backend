@@ -278,7 +278,7 @@ public class LiveSessions {
         var options = typed == null ? q.options().stream().map(o -> new AttemptDtos.Choice(o.id(), o.text())).toList()
                 : typed.options() == null ? List.<AttemptDtos.Choice>of() : typedOptions(q);
         return new AttemptDtos.Question(q.id(), q.text(), q.position(), options, null, typed == null ? null : typed.type(),
-                typed == null ? 1 : typed.points(), typed == null ? null : typed.unit(), null, false, null, null);
+                typed == null ? 1 : typed.points(), typed == null ? null : typed.unit(), null, false, null, null, null);
     }
 
     private static List<AttemptDtos.Choice> typedOptions(QuizDtos.QuestionView content) {

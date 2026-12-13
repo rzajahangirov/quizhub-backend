@@ -50,6 +50,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/students/**", "/api/v1/leaderboards/global/me",
                                 "/api/v1/discover/quizzes/*/rating", "/api/v1/discover/quizzes/*/reports").hasRole("STUDENT")
                         .requestMatchers("/api/v1/attempts/**").hasRole("ATTEMPT")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/media/*").permitAll()
+                        .requestMatchers("/api/v1/media", "/api/v1/media/**").hasRole("TEACHER")
+                        .requestMatchers("/api/v1/notifications", "/api/v1/notifications/**").hasAnyRole("TEACHER", "STUDENT", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/classrooms/join", "/api/v1/classrooms/*/leave", "/api/v1/assignments/*/start").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.GET, "/api/v1/assignments/*/my-result").hasRole("STUDENT")

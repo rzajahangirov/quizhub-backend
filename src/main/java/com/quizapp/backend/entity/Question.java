@@ -56,8 +56,12 @@ public class Question {
     @Setter(lombok.AccessLevel.NONE)
     private UUID answerScope;
 
+    @Setter(lombok.AccessLevel.NONE)
+    private UUID mediaId;
+
     public void setTyped(TypedQuestion value) {
         typed = value;
+        mediaId = value == null ? null : value.mediaId();
         answerScope = value == null ? null : answerScope == null ? UUID.randomUUID() : answerScope;
     }
 }

@@ -37,6 +37,7 @@ public class ClassAssignments {
     private final QuizVersionRepository versions;
     private final PlayService play;
     private final Clock clock;
+    private final Notifications notifications;
 
     public enum Policy { BEST, LATEST }
     public enum Status { DRAFT, PUBLISHED, CLOSED, ARCHIVED }
@@ -122,6 +123,7 @@ public class ClassAssignments {
                         select :id, student_id from classroom_members where classroom_id = :room and status = 'ACTIVE'
                         on conflict do nothing
                         """).param("id", id).param("room", existing.classroomId()).update();
+                notifications.assignment(id);
             }
             case CLOSED -> require(existing, Status.PUBLISHED);
             case ARCHIVED -> {
@@ -219,6 +221,7 @@ public class ClassAssignments {
             if (active == 0) {
                 throw new ResourceNotFoundException("Active student membership not found");
             }
+            notifications.add(input.studentId(), Notifications.Type.ASSIGNMENT_PUBLISHED, id, id.toString());
         } else {
             if (input.excused() == null) {
                 throw new BusinessRuleException("Recipient excused state is required");

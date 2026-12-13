@@ -25,6 +25,7 @@ public class AttemptFinalizer {
     private final AttemptAnswerRepository answers;
     private final OptionRepository options;
     private final Scoreboards scoreboards;
+    private final Notifications notifications;
 
     public void settleIfDue(Attempt attempt, Instant now) {
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
@@ -84,6 +85,9 @@ public class AttemptFinalizer {
         attempt.setFinishedAt(finishedAt);
         attempt.setDurationSec(Math.toIntExact(Duration.between(attempt.getStartedAt(), finishedAt).toSeconds()));
         scoreboards.credit(attempt, rows);
+        if (attempt.getAssignmentId() != null && attempt.getGradingStatus() == Attempt.GradingStatus.FINALIZED) {
+            notifications.add(attempt.getStudentId(), Notifications.Type.GRADE_FINALIZED, attempt.getId(), attempt.getId().toString());
+        }
     }
 
     public static int maxPoints(AttemptAnswer answer) {

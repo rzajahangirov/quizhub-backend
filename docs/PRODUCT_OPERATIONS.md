@@ -1,0 +1,29 @@
+# Product operations
+
+## Database
+
+Flyway V6 adds product roles. V7 adds learner profiles, catalog policy, ratings and bookmarks. V8 adds typed question and attempt data. V9 adds banks. V10 adds ranking credits and achievements. V11 adds classrooms and assignments. V12 adds live sessions. V13 adds inbox, moderation, taxonomy, media, import previews and authoring jobs. The relationship view is in [product-expansion-v2.dbml](product-expansion-v2.dbml).
+
+## Local verification
+
+Run `./mvnw verify` (Windows `mvnw.cmd verify`) with Docker available for the PostgreSQL tests. For disposable browser integration, set `DB_PASSWORD`, `JWT_SECRET`, `QUIZHUB_HTTP_PORT` and `APP_ALLOWED_ORIGINS`, then use a separate Compose project name. The app configuration resolves secrets from the environment or the ignored local `.env` file. Leave them out of frontend configuration and version control.
+
+## Authoring and files
+
+Teacher CSV preview supports RFC 4180 UTF-8 files up to 2 MB and 500 rows. It accepts single-choice and true/false questions. The template is available at `GET /api/v1/quizzes/import/template.csv`. A valid preview expires after 30 minutes and is consumed in the same transaction as the draft update. A draft holds at most 100 questions. XLSX output caps results at 5,000 and writes participant names as string cells. PDF is a one-page aggregate report. Filter XLSX, PDF and the additive insights endpoint by version, mode, UTC date range and classroom or assignment. The legacy CSV route retains its existing contract.
+
+Image uploads accept PNG or JPEG up to 5 MB and 12 megapixels. The backend checks the actual format and re-encodes the pixels, discarding original metadata. PostgreSQL stores the bytes. A teacher can read their own assets, and an attempt token or linked student account can read assets referenced by that attempt. Foreign keys prevent deletion of referenced images.
+
+## Live and notifications
+
+Live state uses authenticated polling, with guest participant capabilities separate from teacher sessions. The server persists participants, round deadlines, accepted answers and sequence numbers. Polling or a command advances an expired round. Two hours of inactivity cancels a session on next access. Notification dedupe is enforced by database uniqueness. Assignment reminders run locally through the existing scheduler. Integrity events are advisory and retained for 30 days. They record only an allowed event type and a server timestamp.
+
+## AI configuration
+
+The optional provider activates only when `AI_PROVIDER=openai`, `AI_API_KEY` and `AI_MODEL` are configured for the backend. Without them, the capability route returns false and generation returns HTTP 503 with `AI_NOT_CONFIGURED`. Topic and document authoring use the same typed question validation. Uploads accept PDF or DOCX up to 10 MB, with a 50-page PDF limit and a 25,000-character extraction limit. Uploaded files and extracted source text are not persisted by the authoring job. Teacher approval is a separate draft edit. Optional AI grading and analytics suggestions are currently outside the delivered routes. No external API call was made in local verification.
+
+## Administrator role
+
+There is no public admin registration route. An authorized database operator must assign `SUPER_ADMIN` to a dedicated account via the deployment's controlled provisioning process, then the account must sign in again to receive the role. The administrator can see safe account summaries and moderate public listings and reports. Quiz moderation excludes hidden quizzes from public starts, listings and rankings while retaining historical grades.
+
+The export implementation uses [Apache POI](https://poi.apache.org/components/spreadsheet/quick-guide.html) and [Apache PDFBox](https://pdfbox.apache.org/3.0/migration.html). The optional authoring adapter follows the [Responses API structured output guidance](https://developers.openai.com/api/docs/guides/structured-outputs).

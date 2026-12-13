@@ -38,6 +38,7 @@ public class ManualGradingService {
     private final AttemptRepository attempts;
     private final AttemptAnswerRepository answers;
     private final AttemptFinalizer finalizer;
+    private final Notifications notifications;
 
     public record GradeInput(@NotNull @Min(0) Integer revision,
                              @NotNull @DecimalMin("0") @Digits(integer = 3, fraction = 2) BigDecimal points,
@@ -109,7 +110,11 @@ public class ManualGradingService {
         answer.setCorrect(input.points().compareTo(max) == 0);
         answer.setGradeFeedback(feedback);
         answer.setGradeRevision(revision);
+        boolean pending = attempt.getGradingStatus() == Attempt.GradingStatus.PENDING;
         finalizer.updateTotals(attempt, rows);
+        if (pending && attempt.getGradingStatus() == Attempt.GradingStatus.FINALIZED && attempt.getStudentId() != null) {
+            notifications.add(attempt.getStudentId(), Notifications.Type.GRADE_FINALIZED, attempt.getId(), attempt.getId().toString());
+        }
     }
 
     private static ResourceNotFoundException notFound() {
