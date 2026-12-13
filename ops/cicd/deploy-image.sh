@@ -21,10 +21,10 @@ log() {
 }
 
 activate() {
-  QUIZHUB_IMAGE="$1" scripts/compose config --quiet
-  QUIZHUB_IMAGE="$1" scripts/compose up -d --no-deps --wait --wait-timeout 150 backend
-  scripts/health-check.sh
-  scripts/smoke-readonly.sh
+  QUIZHUB_IMAGE="$1" scripts/compose config --quiet &&
+    QUIZHUB_IMAGE="$1" scripts/compose up -d --no-deps --wait --wait-timeout 150 backend &&
+    scripts/health-check.sh &&
+    scripts/smoke-readonly.sh
 }
 
 label() {
