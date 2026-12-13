@@ -2,6 +2,9 @@ package com.quizapp.backend.service.impl;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.dtos.product.LearnerDtos;
+import com.quizapp.backend.dtos.product.TypedQuestion;
+import com.quizapp.backend.entity.AttemptAnswer;
+import com.quizapp.backend.service.TypedScoring;
 import com.quizapp.backend.entity.Attempt;
 import com.quizapp.backend.enums.AttemptStatus;
 import com.quizapp.backend.exception.BusinessRuleException;
@@ -42,7 +45,7 @@ public class AttemptServiceImpl implements AttemptService {
         Attempt attempt = locked.attempt();
         Instant now = locked.now();
         var stored = answers.findByAttemptIdOrderByQuestionPositionAsc(attemptId);
-        int saved = (int) stored.stream().filter(answer -> answer.getOptionId() != null).count();
+        int saved = (int) stored.stream().filter(AttemptAnswer::answered).count();
         return new AttemptDtos.Progress(attemptId, attempt.getStatus(), now, attempt.getExpiresAt(),
                 AttemptViews.quiz(attempt.getQuizVersion(), attempt.getTotalQuestions()), saved,
                 attempt.getTotalQuestions(), views.questions(attempt.getQuizVersion().getId(), stored));
@@ -51,6 +54,12 @@ public class AttemptServiceImpl implements AttemptService {
     @Override
     @Transactional(noRollbackFor = ConflictException.class)
     public AttemptDtos.Saved save(UUID identity, UUID attemptId, UUID questionId, UUID optionId) {
+        return save(identity, attemptId, questionId, new TypedQuestion.Answer(null, optionId, null, null, null, null));
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public AttemptDtos.Saved save(UUID identity, UUID attemptId, UUID questionId, TypedQuestion.Answer input) {
         var locked = checkedAttempt(identity, attemptId);
         Attempt attempt = locked.attempt();
         Instant now = locked.now();
@@ -60,15 +69,35 @@ public class AttemptServiceImpl implements AttemptService {
 
         var answer = answers.findByAttemptIdAndQuestionId(attemptId, questionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attempt question not found"));
-        if (!answer.getOptionOrder().contains(optionId)) {
-            throw new BusinessRuleException("Option does not belong to the question");
+        if (answer.isTypedQuestion()) {
+            var value = TypedScoring.validateAnswer(answer.getQuestion().getTyped(), answer.getQuestion().getAnswerScope(), input);
+            if (!value.equals(answer.getProductAnswer())) {
+                answer.setProductAnswer(value);
+                answer.setAnsweredAt(now);
+            }
+        } else {
+            UUID optionId = input.optionId();
+            if (optionId == null || !answer.getOptionOrder().contains(optionId) || input.optionIds() != null
+                    || input.text() != null || input.value() != null || input.pairs() != null
+                    || input.type() != null && input.type() != TypedQuestion.Type.SINGLE_CHOICE) {
+                throw new BusinessRuleException("Option does not belong to the question");
+            }
+            if (!optionId.equals(answer.getOptionId())) {
+                answer.setOptionId(optionId);
+                answer.setAnsweredAt(now);
+            }
         }
-        if (!optionId.equals(answer.getOptionId())) {
-            answer.setOptionId(optionId);
-            answer.setAnsweredAt(now);
+        return new AttemptDtos.Saved(true, answers.countAnswered(attemptId), attempt.getTotalQuestions());
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public void flag(UUID identity, UUID attemptId, UUID questionId, boolean flagged) {
+        if (checkedAttempt(identity, attemptId).attempt().getStatus() != AttemptStatus.IN_PROGRESS) {
+            throw new ConflictException("The attempt is already closed");
         }
-        return new AttemptDtos.Saved(true, answers.countByAttemptIdAndOptionIdIsNotNull(attemptId),
-                attempt.getTotalQuestions());
+        answers.findByAttemptIdAndQuestionId(attemptId, questionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Attempt question not found")).setFlagged(flagged);
     }
 
     @Override

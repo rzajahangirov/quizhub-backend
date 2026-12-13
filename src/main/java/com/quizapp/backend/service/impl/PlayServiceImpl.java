@@ -23,6 +23,8 @@ import com.quizapp.backend.service.PlayService;
 import com.quizapp.backend.service.ProductQuizRules;
 import com.quizapp.backend.service.QuizCodes;
 import com.quizapp.backend.service.QuizViews;
+import com.quizapp.backend.service.TypedScoring;
+import com.quizapp.backend.dtos.product.TypedQuestion;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,6 +116,7 @@ public class PlayServiceImpl implements PlayService {
         boolean eligible = studentId != null && optedIn && policy.rankedEnabled()
                 && policy.visibility() == QuizPolicy.Visibility.PUBLIC && !quiz.isPublicHidden();
         Attempt attempt = storeAttempt(version, playerName, source.size(), now, tokens.hash(token), studentId, eligible);
+        attempt.setMaxPoints(source.stream().mapToInt(question -> question.typed() == null ? 1 : question.typed().points()).sum());
         List<AttemptAnswer> snapshots = snapshot(attempt, source);
         answers.saveAll(snapshots);
         return new AttemptDtos.Started(attempt.getId(), token, now, attempt.getExpiresAt(),
@@ -147,11 +150,13 @@ public class PlayServiceImpl implements PlayService {
         var snapshots = new ArrayList<AttemptAnswer>(questions.size());
         int position = 1;
         for (var question : questions) {
-            var order = new ArrayList<>(question.options().stream().map(QuizDtos.OptionView::id).toList());
-            if (order.size() != 4) {
+            var typed = question.typed();
+            var order = new ArrayList<>(typed == null ? question.options().stream().map(QuizDtos.OptionView::id).toList()
+                    : TypedScoring.optionIds(typed, question.answerScope()));
+            if (typed == null && order.size() != 4) {
                 throw new ConflictException("Published question has invalid options");
             }
-            if (attempt.getQuizVersion().isShuffleOptions()) {
+            if (attempt.getQuizVersion().isShuffleOptions() || typed != null && typed.type() == TypedQuestion.Type.MATCHING) {
                 Collections.shuffle(order, random);
             }
             var answer = new AttemptAnswer();
@@ -160,6 +165,7 @@ public class PlayServiceImpl implements PlayService {
             answer.setQuestionId(question.id());
             answer.setQuestionPosition(position++);
             answer.setOptionOrder(order);
+            answer.setTypedQuestion(typed != null);
             snapshots.add(answer);
         }
         return snapshots;

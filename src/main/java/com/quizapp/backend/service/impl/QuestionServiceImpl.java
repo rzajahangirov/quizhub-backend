@@ -11,6 +11,8 @@ import com.quizapp.backend.repository.OptionRepository;
 import com.quizapp.backend.repository.QuestionRepository;
 import com.quizapp.backend.repository.QuizVersionRepository;
 import com.quizapp.backend.service.QuestionRules;
+import com.quizapp.backend.service.QuestionBanks;
+import com.quizapp.backend.service.TypedScoring;
 import com.quizapp.backend.service.QuestionService;
 import com.quizapp.backend.service.QuizDraftAccess;
 import com.quizapp.backend.service.QuizViews;
@@ -36,13 +38,13 @@ public class QuestionServiceImpl implements QuestionService {
     private final QuizVersionRepository versions;
     private final QuizDraftAccess access;
     private final QuizViews views;
+    private final QuestionBanks banks;
     private final EntityManager persistence;
     private final Clock clock;
 
     @Override
     public QuizDtos.QuestionChange create(UUID teacher, UUID quiz, QuizDtos.QuestionInput input) {
         QuizVersion draft = access.lockDraft(teacher, quiz, input.revision());
-        QuestionRules.validate(input.text(), input.options());
         long count = questions.countByQuizVersionId(draft.getId());
         if (count >= 100) {
             throw new BusinessRuleException("A quiz can contain at most 100 questions");
@@ -57,7 +59,6 @@ public class QuestionServiceImpl implements QuestionService {
     public QuizDtos.QuestionChange update(UUID teacher, UUID quiz, UUID questionId, QuizDtos.QuestionInput input) {
         QuizVersion draft = access.lockDraft(teacher, quiz, input.revision());
         Question question = findQuestion(draft, questionId);
-        QuestionRules.validate(input.text(), input.options());
         options.deleteForQuestion(questionId);
         return save(draft, question, input);
     }
@@ -76,6 +77,32 @@ public class QuestionServiceImpl implements QuestionService {
             remaining.setPosition(position++);
         }
         bump(draft);
+    }
+
+    @Override
+    public QuizDtos.Version copyFromBank(UUID teacher, UUID quiz, QuizDtos.OrderQuestions input) {
+        QuizVersion draft = access.lockDraft(teacher, quiz, input.revision());
+        if (input.questionIds().isEmpty()) {
+            throw new BusinessRuleException("Select at least one bank question");
+        }
+        var selected = banks.select(teacher, input.questionIds());
+        long count = questions.countByQuizVersionId(draft.getId());
+        if (count + selected.size() > 100) {
+            throw new BusinessRuleException("A quiz can contain at most 100 questions");
+        }
+        int position = (int) count + 1;
+        for (var typed : selected) {
+            var question = new Question();
+            question.setQuizVersion(draft);
+            question.setPosition(position++);
+            question.setText(typed.text());
+            question.setExplanation(typed.explanation());
+            question.setTyped(typed);
+            questions.save(question);
+        }
+        bump(draft);
+        persistence.refresh(draft);
+        return views.version(draft);
     }
 
     @Override
@@ -98,13 +125,20 @@ public class QuestionServiceImpl implements QuestionService {
     }
 
     private QuizDtos.QuestionChange save(QuizVersion draft, Question question, QuizDtos.QuestionInput input) {
+        var typed = input.typed();
+        if (typed == null) {
+            QuestionRules.validate(input.text(), input.options());
+        } else {
+            typed = TypedScoring.validate(typed);
+        }
+        question.setTyped(typed);
         question.setText(input.text().strip());
         question.setExplanation(input.explanation() == null ? null : input.explanation().strip());
         questions.save(question);
 
         var choices = new ArrayList<Option>();
         int position = 1;
-        for (var option : input.options()) {
+        for (var option : typed == null ? input.options() : List.<QuizDtos.OptionInput>of()) {
             var choice = new Option();
             choice.setQuestion(question);
             choice.setText(option.text().strip());

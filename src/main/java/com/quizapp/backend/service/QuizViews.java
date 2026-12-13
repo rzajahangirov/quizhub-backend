@@ -48,7 +48,7 @@ public class QuizViews {
                 .map(option -> new QuizDtos.OptionView(option.getId(), option.getText(), option.getPosition(), option.isCorrect()))
                 .toList();
         return new QuizDtos.QuestionView(question.getId(), question.getText(), question.getExplanation(),
-                question.getPosition(), choices);
+                question.getPosition(), choices, question.getTyped(), question.getAnswerScope());
     }
 
     public static QuizDtos.VersionSummary summary(QuizVersion version) {

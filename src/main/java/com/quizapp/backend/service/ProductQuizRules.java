@@ -1,6 +1,7 @@
 package com.quizapp.backend.service;
 
 import com.quizapp.backend.dtos.product.QuizPolicy;
+import com.quizapp.backend.dtos.product.TypedQuestion;
 import com.quizapp.backend.dtos.quiz.QuizDtos;
 import com.quizapp.backend.entity.QuizVersion;
 import com.quizapp.backend.exception.BusinessRuleException;
@@ -73,8 +74,9 @@ public class ProductQuizRules {
             throw new BusinessRuleException("Question pool size exceeds the number of questions");
         }
         if (policy.rankedEnabled() && (policy.visibility() != QuizPolicy.Visibility.PUBLIC || policy.mode() != QuizPolicy.Mode.ASSESSMENT
-                || policy.passwordRequired() || policy.poolSize() != null || content.size() < 5)) {
-            throw new BusinessRuleException("Ranked quizzes must be public assessments with at least five questions, no password and no pool");
+                || policy.passwordRequired() || policy.poolSize() != null || content.size() < 5
+                || content.stream().anyMatch(question -> question.typed() != null && question.typed().type() == TypedQuestion.Type.ESSAY))) {
+            throw new BusinessRuleException("Ranked quizzes must be public assessments with at least five auto-graded questions, no password and no pool");
         }
     }
 

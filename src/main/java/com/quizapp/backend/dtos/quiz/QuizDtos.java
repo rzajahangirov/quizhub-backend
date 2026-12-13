@@ -1,6 +1,7 @@
 package com.quizapp.backend.dtos.quiz;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.quizapp.backend.dtos.product.TypedQuestion;
 import com.quizapp.backend.dtos.product.QuizPolicy;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Pattern;
@@ -131,8 +132,25 @@ public final class QuizDtos {
     }
 
     public record QuestionInput(@Size(max = 2000) String text, @Size(max = 2000) String explanation,
-                                @NotNull List<@NotNull @Valid OptionInput> options,
-                                @NotNull @Min(0) Integer revision) {
+                                List<@NotNull @Valid OptionInput> options,
+                                @NotNull @Min(0) Integer revision, TypedQuestion.Type type, Integer points,
+                                QuizPolicy.Difficulty difficulty, List<String> acceptedAnswers, Boolean caseSensitive,
+                                BigDecimal target, BigDecimal tolerance, String unit, List<TypedQuestion.Pair> pairs,
+                                String rubric, String exemplar, UUID mediaId) {
+        public QuestionInput(String text, String explanation, List<OptionInput> options, Integer revision) {
+            this(text, explanation, options, revision, null, null, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        public TypedQuestion typed() {
+            return type == null ? null : new TypedQuestion(type, text, points, difficulty, explanation, options, acceptedAnswers,
+                    caseSensitive, target, tolerance, unit, pairs, rubric, exemplar, mediaId);
+        }
+
+        public static QuestionInput from(TypedQuestion question, int revision) {
+            return new QuestionInput(question.text(), question.explanation(), question.options(), revision, question.type(),
+                    question.points(), question.difficulty(), question.acceptedAnswers(), question.caseSensitive(), question.target(),
+                    question.tolerance(), question.unit(), question.pairs(), question.rubric(), question.exemplar(), question.mediaId());
+        }
     }
 
     public record OrderQuestions(@NotNull @Size(max = 100) List<@NotNull UUID> questionIds,
@@ -163,7 +181,7 @@ public final class QuizDtos {
                          VersionSummary published) {
     }
 
-    public record QuestionView(UUID id, String text, String explanation, int position, List<OptionView> options) {
+    public record QuestionView(UUID id, String text, String explanation, int position, List<OptionView> options, TypedQuestion typed, @com.fasterxml.jackson.annotation.JsonIgnore UUID answerScope) {
     }
 
     public record OptionView(UUID id, String text, int position, boolean correct) {

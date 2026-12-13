@@ -1,5 +1,8 @@
 package com.quizapp.backend.entity;
 
+import com.quizapp.backend.dtos.product.TypedQuestion;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -44,4 +47,17 @@ public class Question {
 
     @Column(nullable = false)
     private int position;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "product_question", columnDefinition = "jsonb")
+    @Setter(lombok.AccessLevel.NONE)
+    private TypedQuestion typed;
+
+    @Setter(lombok.AccessLevel.NONE)
+    private UUID answerScope;
+
+    public void setTyped(TypedQuestion value) {
+        typed = value;
+        answerScope = value == null ? null : answerScope == null ? UUID.randomUUID() : answerScope;
+    }
 }

@@ -20,13 +20,13 @@ public class LearningReader {
             from attempts a join quiz_versions v on v.id = a.quiz_version_id
             where a.student_id = :student
             """;
-    private static final String COMPLETED = " and a.status in ('SUBMITTED','TIMED_OUT')";
+    private static final String COMPLETED = " and a.status in ('SUBMITTED','TIMED_OUT') and a.grading_status is distinct from 'PENDING'";
     private static final String PERIOD = """
              and (:days = 0 or a.finished_at >= :asOf - make_interval(days => :days))
              and (:category = '' or v.category = :category)
              and (:mode = '' or a.play_mode = :mode)
             """;
-    private static final String PERCENT = "100.0 * a.score / a.total_questions";
+    private static final String PERCENT = "100.0 * coalesce(a.earned_points, a.score) / coalesce(a.max_points, a.total_questions)";
     private final JdbcClient jdbc;
 
     public PaginationPayload<LearnerDtos.AttemptSummary> history(UUID student, String mode, String status, int page, int size) {
@@ -35,7 +35,8 @@ public class LearningReader {
                 .query(Long.class).single();
         var values = jdbc.sql("""
                 select a.id, v.quiz_id, v.title, v.category, a.play_mode, a.status, a.finished_at,
-                       round(100.0 * a.score / a.total_questions, 2) percent
+                       case when a.grading_status is distinct from 'PENDING' then
+                           round(100.0 * coalesce(a.earned_points, a.score) / coalesce(a.max_points, a.total_questions), 2) end percent
                 """ + scope + " order by a.started_at desc, a.id limit :size offset :offset")
                 .param("student", student).param("mode", mode).param("status", status).param("size", size)
                 .param("offset", (long) page * size)
@@ -52,12 +53,12 @@ public class LearningReader {
         String scope = FROM + COMPLETED + PERIOD;
         var totals = period(jdbc.sql("""
                 select count(*) completed, count(distinct v.quiz_id) unique_quizzes,
-                    coalesce(sum((select count(*) from attempt_answers x where x.attempt_id = a.id and x.option_id is not null)),0) answered,
-                    coalesce(sum(a.score),0) correct, avg(100.0 * a.score / a.total_questions) average,
+                    coalesce(sum((select count(*) from attempt_answers x where x.attempt_id = a.id and x.answered_at is not null)),0) answered,
+                    coalesce(sum(a.score),0) correct, avg(100.0 * coalesce(a.earned_points, a.score) / coalesce(a.max_points, a.total_questions)) average,
                     count(*) filter(where a.play_mode = 'PRACTICE') practice,
                     count(*) filter(where a.play_mode = 'ASSESSMENT') assessment,
                     coalesce(sum(a.duration_sec),0) seconds,
-                    count(*) filter(where 100.0 * a.score >= (v.product_settings->>'passingPercent')::numeric * a.total_questions) passed,
+                    count(*) filter(where 100.0 * coalesce(a.earned_points, a.score) >= (v.product_settings->>'passingPercent')::numeric * coalesce(a.max_points, a.total_questions)) passed,
                     count(*) filter(where v.product_settings->>'passingPercent' is not null) pass_eligible
                 """ + scope), student, days, asOf, mode, category).query((rs, row) -> new Totals(
                 rs.getLong("completed"), rs.getLong("unique_quizzes"), rs.getLong("answered"), rs.getLong("correct"),
@@ -72,15 +73,15 @@ public class LearningReader {
         LocalDate today = asOf.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
         long goal = jdbc.sql("""
                 select case when :questions then coalesce(sum((select count(*) from attempt_answers x
-                    where x.attempt_id = a.id and x.option_id is not null)), 0) else count(*) end
-                from attempts a where a.student_id = :student and a.status in ('SUBMITTED','TIMED_OUT')
+                    where x.attempt_id = a.id and x.answered_at is not null)), 0) else count(*) end
+                from attempts a where a.student_id = :student and a.status in ('SUBMITTED','TIMED_OUT') and a.grading_status is distinct from 'PENDING'
                   and (a.finished_at at time zone 'UTC')::date = :today
                 """).param("student", student).param("today", today)
                 .param("questions", profile.dailyGoalType() == LearnerDtos.Goal.QUESTIONS).query(Long.class).single();
         int streak = jdbc.sql("""
                 with days as (
                     select distinct (finished_at at time zone 'UTC')::date as activity_date
-                    from attempts where student_id = :student and status in ('SUBMITTED','TIMED_OUT')
+                    from attempts where student_id = :student and status in ('SUBMITTED','TIMED_OUT') and grading_status is distinct from 'PENDING'
                     and (finished_at at time zone 'UTC')::date <= :today
                 ), numbered as (
                     select activity_date, activity_date + (row_number() over (order by activity_date desc))::int anchor from days

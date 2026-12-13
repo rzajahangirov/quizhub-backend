@@ -13,12 +13,20 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-003 | DONE | Registration, ownership, login and token rotation tested. |
 | V2-004 | PARTIAL | Current public publication and archive isolation tested. More filter and page edge cases pending. |
 | V2-005 | DONE | Bookmarks and ratings tested with ownership and completion requirements. |
-| V2-006–008 | NOT_STARTED | Bank, types and scoring. |
-| V2-009 | PARTIAL | Policy storage, admission, student attempt limits and pool snapshot. Delayed review pending. |
-| V2-010 | PARTIAL | Practice mode and account resume. Typed player extensions pending. |
-| V2-011 | PARTIAL | Period totals, categories, streak, goals and history. Weighted readings pending. |
+| V2-006 | PARTIAL | Owner-scoped bank editing and atomic copy-on-use tested. Bank import pending. |
+| V2-007 | DONE | Seven question types, server validation and scoring, backward-compatible guest option payload. |
+| V2-008 | DONE | Exact threshold, weighted score and grading isolation verified. |
+| V2-009 | PARTIAL | Policy storage, admission, student attempt limits and pool snapshot. Delayed review gate implemented. Boundary tests pending. |
+| V2-010 | PARTIAL | Practice mode and account resume. Typed autosave and persisted flags. Immediate practice feedback pending. |
+| V2-011 | PARTIAL | Period totals, categories, streak, goals and history. Weighted finalized attempt readings added. |
 | V2-012–013 | NOT_STARTED | Global ranking and credits. |
 | V2-014 | PARTIAL | UTC streak and goal progress. Awards pending. |
-| V2-015–027 | NOT_STARTED | Classroom, live, operations, integrity, notifications, AI and moderation. |
+| V2-015–016 | NOT_STARTED | Classroom and assignments. |
+| V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook and notification pending. |
+| V2-018–027 | NOT_STARTED | Live, operations, integrity, notifications, AI and moderation. |
 | V2-028 | PARTIAL | Baseline Maven, frontend build, unit tests and legacy Chrome. Real v2 integration and migration upgrade pending. |
 | V2-029 | PARTIAL | Frontend handoff pushed. Backend feature delivery in progress. |
+
+## B2 typed questions and grading
+
+Migrations V8 and V9 add versioned question content, per-attempt typed answers and flags, weighted scoring, grading history and teacher question banks. Stable option identifiers use a private random namespace per question. Flyway V9 Maven verify passed 38 tests with zero failures, errors or skips. PostgreSQL covers typed bank copy isolation, grading rights, revision conflicts, pending exclusion and regrade.

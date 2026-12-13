@@ -17,7 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
+    @Query("select a from Attempt a where a.quizVersion.id = :versionId and a.status in :statuses and (a.gradingStatus is null or a.gradingStatus <> com.quizapp.backend.entity.Attempt.GradingStatus.PENDING)")
     Page<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Pageable pageable);
+    @Query("select a from Attempt a where a.quizVersion.id = :versionId and a.status in :statuses and (a.gradingStatus is null or a.gradingStatus <> com.quizapp.backend.entity.Attempt.GradingStatus.PENDING)")
     List<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Sort sort);
 
     long countByStudentIdAndQuizVersionQuizIdAndPlayMode(UUID studentId, UUID quizId, com.quizapp.backend.dtos.product.QuizPolicy.Mode mode);

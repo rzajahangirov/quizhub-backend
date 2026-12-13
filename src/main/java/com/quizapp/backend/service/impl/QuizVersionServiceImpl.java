@@ -86,8 +86,10 @@ public class QuizVersionServiceImpl implements QuizVersionService {
         }
         productRules.validatePublication(draft, content);
         for (var question : content) {
-            QuestionRules.validate(question.text(), question.options().stream()
-                    .map(option -> new QuizDtos.OptionInput(option.text(), option.correct())).toList());
+            if (question.typed() == null) {
+                QuestionRules.validate(question.text(), question.options().stream()
+                        .map(option -> new QuizDtos.OptionInput(option.text(), option.correct())).toList());
+            }
         }
 
         versions.findByQuizIdAndStatus(quizId, VersionStatus.PUBLISHED).ifPresent(previous -> {
@@ -166,6 +168,7 @@ public class QuizVersionServiceImpl implements QuizVersionService {
             question.setText(previous.text());
             question.setExplanation(previous.explanation());
             question.setPosition(previous.position());
+            question.setTyped(previous.typed());
             questions.save(question);
             for (var choice : previous.options()) {
                 var option = new Option();

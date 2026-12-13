@@ -23,6 +23,7 @@ import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -69,6 +70,17 @@ public class Attempt {
     @Enumerated(EnumType.STRING)
     @Column(name = "play_mode", nullable = false, length = 10)
     private QuizPolicy.Mode playMode = QuizPolicy.Mode.ASSESSMENT;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal earnedPoints;
+
+    private Integer maxPoints;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private GradingStatus gradingStatus;
+
+    public enum GradingStatus { PENDING, FINALIZED }
 
     @Column(name = "rank_eligible", nullable = false)
     private boolean rankEligible;

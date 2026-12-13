@@ -3,6 +3,7 @@ package com.quizapp.backend.controller;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
+import com.quizapp.backend.dtos.product.TypedQuestion;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.security.RateLimits;
@@ -32,13 +33,24 @@ public class AttemptController {
 
     @PutMapping("/answers/{questionId}")
     public ResponseEntity<ResponseDto<AttemptDtos.Saved>> save(Principal principal, @PathVariable UUID id,
-            @PathVariable UUID questionId, @Valid @RequestBody AttemptDtos.Save input) {
+            @PathVariable UUID questionId, @Valid @RequestBody TypedQuestion.Answer input) {
         UUID attemptIdentity = UUID.fromString(principal.getName());
         if (id.equals(attemptIdentity)) {
             limits.require(RateLimits.Policy.SAVE, attemptIdentity.toString());
         }
         return ResponseEntity.ok(ApiResponse.success(
-                attempts.save(attemptIdentity, id, questionId, input.optionId())));
+                attempts.save(attemptIdentity, id, questionId, input)));
+    }
+
+    @PutMapping("/flags/{questionId}")
+    public ResponseEntity<ResponseDto<Void>> flag(Principal principal, @PathVariable UUID id,
+            @PathVariable UUID questionId, @Valid @RequestBody AttemptDtos.Flag input) {
+        UUID identity = UUID.fromString(principal.getName());
+        if (id.equals(identity)) {
+            limits.require(RateLimits.Policy.SAVE, identity.toString());
+        }
+        attempts.flag(identity, id, questionId, input.flagged());
+        return ResponseEntity.ok(ApiResponse.success(null));
     }
 
     @PostMapping("/submit")

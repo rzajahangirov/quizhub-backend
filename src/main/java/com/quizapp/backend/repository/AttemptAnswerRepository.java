@@ -10,5 +10,6 @@ import java.util.UUID;
 public interface AttemptAnswerRepository extends JpaRepository<AttemptAnswer, UUID> {
     List<AttemptAnswer> findByAttemptIdOrderByQuestionPositionAsc(UUID attemptId);
     Optional<AttemptAnswer> findByAttemptIdAndQuestionId(UUID attemptId, UUID questionId);
-    int countByAttemptIdAndOptionIdIsNotNull(UUID attemptId);
+    @org.springframework.data.jpa.repository.Query("select count(a) from AttemptAnswer a where a.attemptId = :attemptId and a.answeredAt is not null")
+    int countAnswered(UUID attemptId);
 }
