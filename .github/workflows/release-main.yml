@@ -1,0 +1,120 @@
+name: Publish and deploy QuizHub main
+
+on:
+  workflow_run:
+    workflows: [Backend CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: quizhub-publish-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      sha: ${{ steps.image.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Package the exact commit verified by Backend CI
+        env:
+          MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
+        run: ./mvnw -B -ntp --settings .github/maven-settings.xml -DskipTests package
+      - name: Publish release image and record digest
+        id: image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          test "$sha" = "$VERIFIED_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          migrations=$(ops/cicd/migration-fingerprint.sh HEAD)
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker pull --platform linux/amd64 "$image:$sha" > "$RUNNER_TEMP/quizhub-pull.log" 2>&1; then
+            test "$(docker image inspect "$image:$sha" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$sha"
+            test "$(docker image inspect "$image:$sha" --format '{{index .Config.Labels "org.quizhub.migrations.sha256"}}')" = "$migrations"
+            reference=$(docker image inspect "$image:$sha" --format '{{index .RepoDigests 0}}')
+            digest=${reference##*@}
+          elif grep -Eqi 'manifest unknown|not found' "$RUNNER_TEMP/quizhub-pull.log"; then
+            docker buildx build --platform linux/amd64 --push --provenance=mode=min \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$sha" \
+              --label "org.quizhub.migrations.sha256=$migrations" \
+              --metadata-file "$RUNNER_TEMP/quizhub-build.json" \
+              --tag "$image:$sha" .
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/quizhub-build.json")
+          else
+            cat "$RUNNER_TEMP/quizhub-pull.log" >&2
+            exit 1
+          fi
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'sha=%s\ndigest=%s\n' "$sha" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified commit `%s` published as `%s@%s`\n' "$sha" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: publish
+    if: vars.QUIZHUB_PRODUCTION_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: quizhub-production
+    concurrency:
+      group: quizhub-production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Deploy production through a scoped SSM document
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.publish.outputs.sha }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          AWS_REGION: ${{ vars.QUIZHUB_AWS_REGION }}
+          AWS_ROLE_ARN: ${{ vars.QUIZHUB_AWS_DEPLOY_ROLE_ARN }}
+          INSTANCE: ${{ vars.QUIZHUB_PRODUCTION_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$INSTANCE" =~ ^i-[a-f0-9]{8,17}$ ]]
+          : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}"
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$SHA" ]]; then
+            echo "A newer main commit superseded this release"
+            exit 0
+          fi
+          umask 077
+          export AWS_WEB_IDENTITY_TOKEN_FILE
+          AWS_WEB_IDENTITY_TOKEN_FILE=$(mktemp "$RUNNER_TEMP/quizhub-oidc.XXXXXX")
+          trap 'rm -f -- "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
+          curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          params=$(jq -cn --arg revision "$SHA" --arg digest "$DIGEST" '{Revision:[$revision],Digest:[$digest]}')
+          command=$(aws ssm send-command --instance-ids "$INSTANCE" --document-name QuizHubDeployProduction \
+            --parameters "$params" --query 'Command.CommandId' --output text)
+          for attempt in {1..100}; do
+            status=$(aws ssm list-command-invocations --command-id "$command" --query 'CommandInvocations[0].Status' --output text)
+            case "$status" in
+              Success) echo "SSM command $command succeeded"; exit 0 ;;
+              Pending|InProgress|Delayed|None) sleep 10 ;;
+              *) echo "SSM command $command ended with $status"; exit 1 ;;
+            esac
+          done
+          echo "SSM command $command exceeded workflow polling time"
+          exit 1

@@ -1,0 +1,16 @@
+schemaVersion: '2.2'
+description: Deploy a verified QuizHub production image digest
+parameters:
+  Revision:
+    type: String
+    allowedPattern: '^[a-f0-9]{40}$'
+  Digest:
+    type: String
+    allowedPattern: '^sha256:[a-f0-9]{64}$'
+mainSteps:
+  - action: aws:runShellScript
+    name: deployQuizHub
+    inputs:
+      timeoutSeconds: '900'
+      runCommand:
+        - '/opt/quizhub-production/scripts/deploy-image.sh "{{ Revision }}" "{{ Digest }}"'
