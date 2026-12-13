@@ -1,5 +1,6 @@
 package com.quizapp.backend;
 
+import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.dtos.auth.request.RegisterRequestDto;
 import com.quizapp.backend.dtos.product.LearnerDtos;
 import com.quizapp.backend.dtos.product.QuizPolicy;
@@ -10,6 +11,7 @@ import com.quizapp.backend.exception.BusinessRuleException;
 import com.quizapp.backend.exception.ConflictException;
 import com.quizapp.backend.exception.ResourceNotFoundException;
 import com.quizapp.backend.repository.AttemptRepository;
+import com.quizapp.backend.repository.CatalogReader;
 import com.quizapp.backend.repository.LearnerRepository;
 import com.quizapp.backend.repository.LearningReader;
 import com.quizapp.backend.service.*;
@@ -59,6 +61,7 @@ class FinalizationBoundaryTests extends PostgresTestSupport {
     @Autowired QuizDraftAccess access;
     @Autowired ProductQuizRules rules;
     @Autowired LearningReader learning;
+    @Autowired CatalogReader catalog;
     @Autowired Achievements achievements;
     @Autowired PasswordEncoder passwords;
     @Autowired TransactionTemplate transactions;
@@ -360,6 +363,99 @@ class FinalizationBoundaryTests extends PostgresTestSupport {
         var plainQuestion = unwatched.questions().getFirst();
         attempts.save(unwatched.attemptId(), unwatched.attemptId(), plainQuestion.id(), plainQuestion.options().getFirst().id());
         assertThat(firstAnswered(unwatched.attemptId(), plainQuestion.id())).isNull();
+    }
+
+    // V2-009: with AFTER_CLOSE review the result keeps its score but withholds every answer key until the published
+    // closing time; once that time has passed the same result releases the review and the score is unchanged.
+    @Test
+    void delayedReviewWithholdsAnswerKeysUntilTheQuizCloses() {
+        UUID teacher = register("Author");
+        Instant closes = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS);
+        var quiz = publish(teacher, 2, s -> {
+            s.setAvailableUntil(closes);
+            s.setReviewPolicy(QuizPolicy.Review.AFTER_CLOSE);
+        });
+        var started = play.start(quiz.code(), "Reviewer");
+        UUID id = started.attemptId();
+        for (var question : started.questions()) {
+            String pick = question.position() == 1 ? "A" : "B";
+            attempts.save(id, id, question.id(), question.options().stream().filter(o -> o.text().equals(pick)).findFirst().orElseThrow().id());
+        }
+        var submitted = attempts.submit(id, id);
+        assertThat(submitted.score()).isEqualTo(1);
+        assertThat(submitted.review()).isNull();
+        assertThat(submitted.reviewReleaseAt()).isEqualTo(closes);
+        var hidden = attempts.result(id, id);
+        assertThat(hidden.review()).isNull();
+        assertThat(hidden.percent()).isEqualByComparingTo("50");
+
+        Instant closed = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.SECONDS);
+        jdbc.sql("update quiz_versions set product_settings = jsonb_set(product_settings, '{availableUntil}', to_jsonb(cast(:at as text))) where id = :id")
+                .param("at", closed.toString()).param("id", quiz.versionId()).update();
+        var released = attempts.result(id, id);
+        assertThat(released.reviewReleaseAt()).isEqualTo(closed);
+        assertThat(released.review()).hasSize(2).allSatisfy(item -> assertThat(item.correctOptionId()).isNotNull());
+        assertThat(released.review()).extracting(AttemptDtos.Review::correct).containsExactlyInAnyOrder(true, false);
+        assertThat(released.score()).isEqualTo(1);
+        assertThat(released.percent()).isEqualByComparingTo("50");
+    }
+
+    // V2-004: duration buckets split exactly at 300 and 900 seconds; untimed quizzes form their own bucket and
+    // combine with the question-type filter on the current public version.
+    @Test
+    void catalogDurationBucketsSplitExactlyAtFiveAndFifteenMinutes() {
+        UUID teacher = register("Author");
+        String prefix = "Duration " + UUID.randomUUID().toString().substring(0, 8);
+        for (Integer seconds : new Integer[]{300, 301, 900, 901, null}) {
+            publish(teacher, 1, s -> {
+                s.setTitle(prefix + " " + (seconds == null ? "untimed" : seconds));
+                s.setVisibility(QuizPolicy.Visibility.PUBLIC);
+                s.setTimeLimitSec(seconds);
+            });
+        }
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.SHORT, "")).containsExactly(prefix + " 300");
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.MEDIUM, "")).containsExactly(prefix + " 301", prefix + " 900");
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.LONG, "")).containsExactly(prefix + " 901");
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.UNTIMED, "")).containsExactly(prefix + " untimed");
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.MEDIUM, "SINGLE_CHOICE")).hasSize(2);
+        assertThat(catalogTitles(prefix, CatalogReader.Duration.MEDIUM, "NUMERIC")).isEmpty();
+        assertThat(catalogTitles(prefix, null, "")).hasSize(5);
+    }
+
+    // V2-011: one record per logical quiz across versions; the best finalized percent wins, an earlier finish breaks
+    // ties, then the attempt id; pending and abandoned attempts never become records.
+    @Test
+    void personalRecordsKeepTheBestFinalizedAttemptPerLogicalQuiz() {
+        UUID teacher = register("Author");
+        var first = publish(teacher, 1, null);
+        var draft = versions.draft(teacher, first.quizId());
+        var second = versions.publish(teacher, first.quizId(), draft.revision());
+        var secondVersion = new Published(first.quizId(), second.versionId(), second.code());
+        var other = publish(teacher, 1, null);
+        UUID learner = student(false);
+        attempt(learner, first, Instant.parse("2031-06-01T10:00:00Z"), "SUBMITTED", "FINALIZED", 1, 1, 2);
+        UUID earlierBest = attempt(learner, first, Instant.parse("2031-06-02T10:00:00Z"), "SUBMITTED", "FINALIZED", 2, 2, 2);
+        attempt(learner, secondVersion, Instant.parse("2031-06-03T10:00:00Z"), "SUBMITTED", "FINALIZED", 2, 2, 2);
+        attempt(learner, secondVersion, Instant.parse("2031-06-01T00:00:00Z"), "SUBMITTED", "PENDING", 2, 2, 2);
+        attempt(learner, first, Instant.parse("2031-05-31T00:00:00Z"), "ABANDONED", null, null, null, null);
+        Instant same = Instant.parse("2031-06-04T10:00:00Z");
+        UUID tiedA = attempt(learner, other, same, "SUBMITTED", "FINALIZED", 1, 1, 1);
+        UUID tiedB = attempt(learner, other, same, "SUBMITTED", "FINALIZED", 1, 1, 1);
+
+        var records = learning.records(learner, 0, 20).getContent();
+        assertThat(records).hasSize(2);
+        var best = records.stream().filter(item -> item.quizId().equals(first.quizId())).findFirst().orElseThrow();
+        assertThat(best.attemptId()).isEqualTo(earlierBest);
+        assertThat(best.versionNumber()).isEqualTo(1);
+        assertThat(best.percent()).isEqualByComparingTo("100");
+        var tied = records.stream().filter(item -> item.quizId().equals(other.quizId())).findFirst().orElseThrow();
+        assertThat(tied.attemptId()).isEqualTo(byUuid(tiedA, tiedB).getFirst());
+        assertThat(learning.records(student(false), 0, 20).getContent()).isEmpty();
+    }
+
+    private List<String> catalogTitles(String prefix, CatalogReader.Duration duration, String type) {
+        var filter = new CatalogReader.Filter(prefix, "", "", "", "", "", LearnerDtos.Sort.title, duration, type);
+        return catalog.list(filter, 0, 20).getContent().stream().map(LearnerDtos.CatalogQuiz::title).toList();
     }
 
     private void heartbeat(IntegrityEvents signals, MutableClock clock, Instant at, UUID attempt, UUID connection) {
