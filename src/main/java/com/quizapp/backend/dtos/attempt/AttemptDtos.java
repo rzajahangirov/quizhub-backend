@@ -14,7 +14,7 @@ public final class AttemptDtos {
     private AttemptDtos() {
     }
 
-    public record Start(@NotBlank @Size(min = 2, max = 100) String playerName) {
+    public record Start(@NotBlank @Size(min = 2, max = 100) String playerName, @Size(max = 72) String accessPassword) {
         public Start {
             playerName = playerName == null ? null : playerName.strip();
         }
@@ -24,11 +24,11 @@ public final class AttemptDtos {
     }
 
     public record Preview(String title, String description, String category, long questionCount,
-                          Integer timeLimitSec, boolean showLeaderboard, boolean showAnswerReview) {
+                          Integer timeLimitSec, boolean showLeaderboard, boolean showAnswerReview, boolean passwordRequired, boolean integrityEnabled) {
     }
 
     public record QuizSnapshot(String title, String category, int totalQuestions,
-                               Integer timeLimitSec, boolean showLeaderboard, boolean showAnswerReview) {
+                               Integer timeLimitSec, boolean showLeaderboard, boolean showAnswerReview, boolean integrityEnabled, boolean flagsEnabled) {
     }
 
     public record Choice(UUID id, String text) {

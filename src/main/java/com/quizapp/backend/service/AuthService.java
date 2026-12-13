@@ -10,6 +10,7 @@ import java.util.UUID;
 
 public interface AuthService {
     UserResponseDto register(RegisterRequestDto request);
+    UserResponseDto registerStudent(RegisterRequestDto request);
     Session login(LoginRequestDto request);
     Session refresh(String token);
     void logout(String token);

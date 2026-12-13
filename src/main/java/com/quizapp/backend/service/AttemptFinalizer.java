@@ -56,7 +56,8 @@ public class AttemptFinalizer {
         var correctOptions = options.findByQuestionQuizVersionIdOrderByPositionAsc(attempt.getQuizVersion().getId())
                 .stream().filter(Option::isCorrect)
                 .collect(Collectors.toMap(option -> option.getQuestion().getId(), Option::getId));
-        if (rows.size() != attempt.getTotalQuestions() || correctOptions.size() != attempt.getTotalQuestions()) {
+        if (rows.size() != attempt.getTotalQuestions()
+                || rows.stream().anyMatch(answer -> !correctOptions.containsKey(answer.getQuestionId()))) {
             throw new IllegalStateException("Attempt snapshot does not match its published quiz");
         }
 

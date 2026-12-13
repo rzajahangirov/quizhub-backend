@@ -41,6 +41,6 @@ public class PlayController {
                                                                    HttpServletRequest request) {
         limits.require(RateLimits.Policy.START, request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(play.start(code, input.playerName())));
+                .body(ApiResponse.success(play.start(code, input.playerName(), input.accessPassword())));
     }
 }

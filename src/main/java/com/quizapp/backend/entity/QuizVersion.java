@@ -1,6 +1,7 @@
 package com.quizapp.backend.entity;
 
 import com.quizapp.backend.enums.VersionStatus;
+import com.quizapp.backend.dtos.product.QuizPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -94,6 +95,13 @@ public class QuizVersion extends TimestampedEntity {
     @ColumnDefault("0")
     @Column(nullable = false)
     private int revision;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "product_settings", columnDefinition = "jsonb")
+    private QuizPolicy productSettings;
+
+    @Column(name = "access_password_hash")
+    private String accessPasswordHash;
 
     @Column(name = "published_at")
     private Instant publishedAt;

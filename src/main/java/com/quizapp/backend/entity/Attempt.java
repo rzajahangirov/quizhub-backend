@@ -1,6 +1,7 @@
 package com.quizapp.backend.entity;
 
 import com.quizapp.backend.enums.AttemptStatus;
+import com.quizapp.backend.dtos.product.QuizPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -61,6 +62,16 @@ public class Attempt {
     @ColumnDefault("'IN_PROGRESS'")
     @Column(nullable = false, columnDefinition = "attempt_status")
     private AttemptStatus status = AttemptStatus.IN_PROGRESS;
+
+    @Column(name = "student_id")
+    private UUID studentId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "play_mode", nullable = false, length = 10)
+    private QuizPolicy.Mode playMode = QuizPolicy.Mode.ASSESSMENT;
+
+    @Column(name = "rank_eligible", nullable = false)
+    private boolean rankEligible;
 
     private Integer score;
 

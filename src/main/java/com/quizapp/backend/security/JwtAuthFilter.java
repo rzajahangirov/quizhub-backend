@@ -24,9 +24,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
             try {
-                String principal = jwtService.teacherId(header.substring(7)).toString();
+                var actor = jwtService.identity(header.substring(7));
                 var auth = UsernamePasswordAuthenticationToken.authenticated(
-                        principal, null, AuthorityUtils.createAuthorityList("ROLE_TEACHER"));
+                        actor.id().toString(), null, AuthorityUtils.createAuthorityList("ROLE_" + actor.role().name()));
                 SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (JwtException | IllegalArgumentException e) {
                 SecurityContextHolder.clearContext();

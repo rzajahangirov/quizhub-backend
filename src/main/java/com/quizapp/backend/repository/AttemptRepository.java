@@ -20,6 +20,8 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     Page<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Pageable pageable);
     List<Attempt> findByQuizVersionIdAndStatusIn(UUID versionId, Collection<AttemptStatus> statuses, Sort sort);
 
+    long countByStudentIdAndQuizVersionQuizIdAndPlayMode(UUID studentId, UUID quizId, com.quizapp.backend.dtos.product.QuizPolicy.Mode mode);
+
     @Query("select a.id from Attempt a where a.accessTokenHash = :hash and a.accessExpiresAt > :now")
     Optional<UUID> findActiveIdentity(String hash, Instant now);
 

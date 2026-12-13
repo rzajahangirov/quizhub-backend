@@ -1,6 +1,12 @@
 package com.quizapp.backend.dtos.quiz;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.quizapp.backend.dtos.product.QuizPolicy;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.DecimalMax;
+import java.math.BigDecimal;
 import com.quizapp.backend.enums.QuizStatus;
 import com.quizapp.backend.enums.VersionStatus;
 import jakarta.validation.Valid;
@@ -41,6 +47,70 @@ public final class QuizDtos {
         private Boolean shuffleOptions;
         private Boolean showLeaderboard;
         private Boolean showAnswerReview;
+        private QuizPolicy.Visibility visibility;
+        private QuizPolicy.Mode mode;
+        private QuizPolicy.Difficulty difficulty;
+        @Pattern(regexp = "AZ|EN") private String language;
+        private QuizPolicy.Review reviewPolicy;
+        private QuizPolicy.Close closePolicy;
+        private Boolean rankedEnabled;
+        private Boolean integrityEnabled;
+        private Boolean ratingsEnabled;
+        @Size(max = 10) private List<@NotBlank @Size(max = 30) String> tags;
+        private Instant availableFrom;
+        @Setter(lombok.AccessLevel.NONE) private boolean availableFromPresent;
+        @JsonSetter("availableFrom")
+        public void setAvailableFrom(Instant value) {
+            availableFromPresent = true;
+            availableFrom = value;
+        }
+
+        private Instant availableUntil;
+        @Setter(lombok.AccessLevel.NONE) private boolean availableUntilPresent;
+        @JsonSetter("availableUntil")
+        public void setAvailableUntil(Instant value) {
+            availableUntilPresent = true;
+            availableUntil = value;
+        }
+
+        @DecimalMin("0") @DecimalMax("100") private BigDecimal passingPercent;
+        @Setter(lombok.AccessLevel.NONE) private boolean passingPercentPresent;
+        @JsonSetter("passingPercent")
+        public void setPassingPercent(BigDecimal value) {
+            passingPercentPresent = true;
+            passingPercent = value;
+        }
+
+        @Min(1) @Max(100) private Integer attemptLimit;
+        @Setter(lombok.AccessLevel.NONE) private boolean attemptLimitPresent;
+        @JsonSetter("attemptLimit")
+        public void setAttemptLimit(Integer value) {
+            attemptLimitPresent = true;
+            attemptLimit = value;
+        }
+
+        @Min(1) @Max(100) private Integer poolSize;
+        @Setter(lombok.AccessLevel.NONE) private boolean poolSizePresent;
+        @JsonSetter("poolSize")
+        public void setPoolSize(Integer value) {
+            poolSizePresent = true;
+            poolSize = value;
+        }
+
+        @Size(max = 72) private String accessPassword;
+        @Setter(lombok.AccessLevel.NONE) private boolean accessPasswordPresent;
+        @JsonSetter("accessPassword")
+        public void setAccessPassword(String value) {
+            accessPasswordPresent = true;
+            accessPassword = value;
+        }
+
+        public boolean hasProductSettings() {
+            return visibility != null || mode != null || difficulty != null || language != null || reviewPolicy != null
+                    || closePolicy != null || rankedEnabled != null || integrityEnabled != null || ratingsEnabled != null
+                    || tags != null || availableFromPresent || availableUntilPresent || passingPercentPresent || attemptLimitPresent || poolSizePresent || accessPasswordPresent;
+        }
+
         @Setter(lombok.AccessLevel.NONE) private boolean descriptionPresent;
         @Setter(lombok.AccessLevel.NONE) private boolean timeLimitPresent;
 
@@ -86,7 +156,7 @@ public final class QuizDtos {
     public record Version(UUID id, int versionNumber, VersionStatus status, String title,
                           String description, String category, Integer timeLimitSec, boolean shuffleQuestions,
                           boolean shuffleOptions, boolean showLeaderboard, boolean showAnswerReview,
-                          int revision, Instant publishedAt, List<QuestionView> questions) {
+                          int revision, Instant publishedAt, List<QuestionView> questions, QuizPolicy settings) {
     }
 
     public record Detail(UUID id, String code, QuizStatus status, Instant archivedAt, Version draft,

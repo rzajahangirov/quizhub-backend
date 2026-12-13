@@ -1,6 +1,7 @@
 package com.quizapp.backend.service.impl;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
+import com.quizapp.backend.dtos.product.LearnerDtos;
 import com.quizapp.backend.entity.Attempt;
 import com.quizapp.backend.enums.AttemptStatus;
 import com.quizapp.backend.exception.BusinessRuleException;
@@ -12,6 +13,7 @@ import com.quizapp.backend.repository.AttemptRepository;
 import com.quizapp.backend.service.AttemptFinalizer;
 import com.quizapp.backend.service.AttemptService;
 import com.quizapp.backend.service.AttemptViews;
+import com.quizapp.backend.security.OpaqueTokens;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +33,7 @@ public class AttemptServiceImpl implements AttemptService {
     private final AttemptViews views;
     private final AttemptFinalizer finalizer;
     private final Clock clock;
+    private final OpaqueTokens tokens;
 
     @Override
     @Transactional
@@ -95,6 +98,38 @@ public class AttemptServiceImpl implements AttemptService {
     @Transactional(noRollbackFor = ConflictException.class)
     public AttemptDtos.Result result(UUID identity, UUID attemptId) {
         return result(checkedAttempt(identity, attemptId).attempt());
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public LearnerDtos.Resume resumeStudent(UUID student, UUID id) {
+        Attempt attempt = owned(student, id);
+        Instant now = now();
+        finalizer.settleIfDue(attempt, now);
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
+            throw new ConflictException("The attempt is already closed");
+        }
+        String raw = tokens.generate();
+        attempt.setAccessTokenHash(tokens.hash(raw));
+        attempt.setAccessExpiresAt(now.plus(java.time.Duration.ofDays(7)));
+        return new LearnerDtos.Resume(id, raw, attempt.getQuizVersion().getQuiz().getCode(),
+                attempt.getQuizVersion().isShowLeaderboard());
+    }
+
+    @Override
+    @Transactional(noRollbackFor = ConflictException.class)
+    public AttemptDtos.Result studentResult(UUID student, UUID id) {
+        Attempt attempt = owned(student, id);
+        finalizer.settleIfDue(attempt, now());
+        return result(attempt);
+    }
+
+    private Attempt owned(UUID student, UUID id) {
+        Attempt attempt = attempts.lockById(id).orElseThrow(AttemptServiceImpl::notFound);
+        if (!student.equals(attempt.getStudentId())) {
+            throw notFound();
+        }
+        return attempt;
     }
 
     @Override

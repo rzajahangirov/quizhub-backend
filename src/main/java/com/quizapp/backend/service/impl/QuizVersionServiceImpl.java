@@ -15,6 +15,7 @@ import com.quizapp.backend.repository.QuestionRepository;
 import com.quizapp.backend.repository.QuizRepository;
 import com.quizapp.backend.repository.QuizVersionRepository;
 import com.quizapp.backend.service.QuestionRules;
+import com.quizapp.backend.service.ProductQuizRules;
 import com.quizapp.backend.service.QuizCodes;
 import com.quizapp.backend.service.QuizDraftAccess;
 import com.quizapp.backend.service.QuizVersionService;
@@ -46,6 +47,7 @@ public class QuizVersionServiceImpl implements QuizVersionService {
     private final OptionRepository options;
     private final TransactionTemplate transaction;
     private final Clock clock;
+    private final ProductQuizRules productRules;
 
     @Override
     @Transactional
@@ -82,6 +84,7 @@ public class QuizVersionServiceImpl implements QuizVersionService {
         if (content.isEmpty() || content.size() > 100) {
             throw new BusinessRuleException("Publishing requires between one and 100 questions");
         }
+        productRules.validatePublication(draft, content);
         for (var question : content) {
             QuestionRules.validate(question.text(), question.options().stream()
                     .map(option -> new QuizDtos.OptionInput(option.text(), option.correct())).toList());
@@ -152,6 +155,8 @@ public class QuizVersionServiceImpl implements QuizVersionService {
         draft.setShuffleOptions(source.isShuffleOptions());
         draft.setShowLeaderboard(source.isShowLeaderboard());
         draft.setShowAnswerReview(source.isShowAnswerReview());
+        draft.setProductSettings(source.getProductSettings());
+        draft.setAccessPasswordHash(source.getAccessPasswordHash());
         versions.save(draft);
 
         var choices = new ArrayList<Option>();

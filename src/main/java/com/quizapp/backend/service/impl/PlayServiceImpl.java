@@ -2,6 +2,8 @@ package com.quizapp.backend.service.impl;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.dtos.quiz.QuizDtos;
+import com.quizapp.backend.dtos.product.LearnerDtos;
+import com.quizapp.backend.dtos.product.QuizPolicy;
 import com.quizapp.backend.entity.Attempt;
 import com.quizapp.backend.entity.AttemptAnswer;
 import com.quizapp.backend.entity.QuizVersion;
@@ -11,12 +13,14 @@ import com.quizapp.backend.exception.ConflictException;
 import com.quizapp.backend.exception.ResourceNotFoundException;
 import com.quizapp.backend.repository.AttemptAnswerRepository;
 import com.quizapp.backend.repository.AttemptRepository;
+import com.quizapp.backend.repository.LearnerRepository;
 import com.quizapp.backend.repository.QuestionRepository;
 import com.quizapp.backend.repository.QuizRepository;
 import com.quizapp.backend.repository.QuizVersionRepository;
 import com.quizapp.backend.security.OpaqueTokens;
 import com.quizapp.backend.service.AttemptViews;
 import com.quizapp.backend.service.PlayService;
+import com.quizapp.backend.service.ProductQuizRules;
 import com.quizapp.backend.service.QuizCodes;
 import com.quizapp.backend.service.QuizViews;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +49,8 @@ public class PlayServiceImpl implements PlayService {
     private final AttemptViews attemptViews;
     private final OpaqueTokens tokens;
     private final Clock clock;
+    private final ProductQuizRules productRules;
+    private final LearnerRepository learners;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -53,43 +59,85 @@ public class PlayServiceImpl implements PlayService {
         var quiz = quizzes.findByCodeAndStatus(QuizCodes.normalize(code), QuizStatus.PUBLISHED)
                 .orElseThrow(PlayServiceImpl::quizNotFound);
         var version = published(quiz.getId());
+        productRules.requireJoin(version, clock.instant(), null, false);
         return new AttemptDtos.Preview(version.getTitle(), version.getDescription(), version.getCategory(),
                 questions.countByQuizVersionId(version.getId()), version.getTimeLimitSec(),
-                version.isShowLeaderboard(), version.isShowAnswerReview());
+                version.isShowLeaderboard(), version.isShowAnswerReview(), version.getAccessPasswordHash() != null,
+                QuizPolicy.of(version).integrityEnabled());
     }
 
     @Override
     @Transactional
     public AttemptDtos.Started start(String code, String playerName) {
+        return start(code, playerName, null, null, false);
+    }
+
+    @Override
+    @Transactional
+    public AttemptDtos.Started start(String code, String playerName, String accessPassword) {
+        return start(code, playerName, accessPassword, null, false);
+    }
+
+    @Override
+    @Transactional
+    public AttemptDtos.Started startStudent(String code, UUID studentId, String accessPassword) {
+        LearnerDtos.Profile profile = learners.profile(studentId, true);
+        return start(code, profile.alias(), accessPassword, studentId, profile.leaderboardOptIn());
+    }
+
+    private AttemptDtos.Started start(String code, String playerName, String accessPassword, UUID studentId, boolean optedIn) {
         var quiz = quizzes.lockByCodeAndStatus(QuizCodes.normalize(code), QuizStatus.PUBLISHED)
                 .orElseThrow(PlayServiceImpl::quizNotFound);
         QuizVersion version = published(quiz.getId());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        productRules.requireJoin(version, now, accessPassword, true);
+        var policy = QuizPolicy.of(version);
+        if (studentId != null && policy.mode() == QuizPolicy.Mode.ASSESSMENT && policy.attemptLimit() != null
+                && attempts.countByStudentIdAndQuizVersionQuizIdAndPlayMode(studentId, quiz.getId(), policy.mode()) >= policy.attemptLimit()) {
+            throw new ConflictException("The student has reached the attempt limit");
+        }
         List<QuizDtos.QuestionView> source = new ArrayList<>(quizViews.questions(version.getId()));
         if (source.isEmpty()) {
             throw new ConflictException("Published quiz has no questions");
         }
-        if (version.isShuffleQuestions()) {
+        if (version.isShuffleQuestions() || policy.poolSize() != null) {
             Collections.shuffle(source, random);
         }
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (policy.poolSize() != null && policy.poolSize() < source.size()) {
+            source = source.subList(0, policy.poolSize());
+            if (!version.isShuffleQuestions()) {
+                source.sort(java.util.Comparator.comparingInt(QuizDtos.QuestionView::position));
+            }
+        }
         String token = tokens.generate();
-        Attempt attempt = storeAttempt(version, playerName, source.size(), now, tokens.hash(token));
+        boolean eligible = studentId != null && optedIn && policy.rankedEnabled()
+                && policy.visibility() == QuizPolicy.Visibility.PUBLIC && !quiz.isPublicHidden();
+        Attempt attempt = storeAttempt(version, playerName, source.size(), now, tokens.hash(token), studentId, eligible);
         List<AttemptAnswer> snapshots = snapshot(attempt, source);
         answers.saveAll(snapshots);
         return new AttemptDtos.Started(attempt.getId(), token, now, attempt.getExpiresAt(),
                 AttemptViews.quiz(version, source.size()), attemptViews.questions(source, snapshots));
     }
 
-    private Attempt storeAttempt(QuizVersion version, String playerName, int total, Instant now, String hash) {
+    private Attempt storeAttempt(QuizVersion version, String playerName, int total, Instant now, String hash,
+                                 UUID studentId, boolean eligible) {
+        var policy = QuizPolicy.of(version);
         var attempt = new Attempt();
         attempt.setQuizVersion(version);
         attempt.setPlayerName(playerName);
         attempt.setAccessTokenHash(hash);
         attempt.setAccessExpiresAt(now.plus(Duration.ofDays(7)));
         attempt.setStartedAt(now);
+        attempt.setStudentId(studentId);
+        attempt.setPlayMode(policy.mode());
+        attempt.setRankEligible(eligible);
         if (version.getTimeLimitSec() != null) {
             attempt.setExpiresAt(now.plusSeconds(version.getTimeLimitSec()));
+        }
+        if (policy.closePolicy() == QuizPolicy.Close.HARD && policy.closes() != null
+                && (attempt.getExpiresAt() == null || attempt.getExpiresAt().isAfter(policy.closes()))) {
+            attempt.setExpiresAt(policy.closes());
         }
         attempt.setTotalQuestions(total);
         return attempts.save(attempt);

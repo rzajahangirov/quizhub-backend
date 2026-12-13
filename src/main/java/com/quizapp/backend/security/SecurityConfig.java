@@ -40,13 +40,19 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
+                                "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/register/student").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/play/*", "/api/v1/play/*/leaderboard").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/play/*/start").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/discover/quizzes", "/api/v1/discover/quizzes/*",
+                                "/api/v1/discover/categories", "/api/v1/leaderboards/global").permitAll()
+                        .requestMatchers("/api/v1/students/**", "/api/v1/leaderboards/global/me",
+                                "/api/v1/discover/quizzes/*/rating", "/api/v1/discover/quizzes/*/reports").hasRole("STUDENT")
                         .requestMatchers("/api/v1/attempts/**").hasRole("ATTEMPT")
-                        .requestMatchers("/api/v1/auth/me", "/api/v1/quizzes", "/api/v1/quizzes/**").hasRole("TEACHER")
+                        .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
+                        .requestMatchers("/api/v1/question-banks/**", "/api/v1/teacher/**", "/api/v1/ai/**").hasRole("TEACHER")
+                        .requestMatchers("/api/v1/quizzes", "/api/v1/quizzes/**").hasRole("TEACHER")
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, failure) -> {

@@ -5,6 +5,7 @@ import com.quizapp.backend.dtos.quiz.QuizDtos;
 import com.quizapp.backend.entity.Attempt;
 import com.quizapp.backend.entity.AttemptAnswer;
 import com.quizapp.backend.entity.QuizVersion;
+import com.quizapp.backend.dtos.product.QuizPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +21,8 @@ public class AttemptViews {
 
     public static AttemptDtos.QuizSnapshot quiz(QuizVersion version, int total) {
         return new AttemptDtos.QuizSnapshot(version.getTitle(), version.getCategory(), total,
-                version.getTimeLimitSec(), version.isShowLeaderboard(), version.isShowAnswerReview());
+                version.getTimeLimitSec(), version.isShowLeaderboard(), version.isShowAnswerReview(),
+                QuizPolicy.of(version).integrityEnabled(), false);
     }
 
     public List<AttemptDtos.Question> questions(UUID versionId, List<AttemptAnswer> answers) {
