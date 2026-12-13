@@ -6,6 +6,7 @@ import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.PaginationPayload;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.service.QuestionBanks;
+import com.quizapp.backend.service.QuestionCsvImport;
 import com.quizapp.backend.service.QuestionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -13,6 +14,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
@@ -24,6 +27,7 @@ import java.util.UUID;
 public class QuestionBankController {
     private final QuestionBanks banks;
     private final QuestionService questions;
+    private final QuestionCsvImport imports;
 
     @GetMapping("/question-banks")
     public ResponseDto<PaginationPayload<QuestionBanks.Bank>> list(Principal principal,
@@ -85,6 +89,24 @@ public class QuestionBankController {
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseDto<QuestionBanks.Item> copy(Principal principal, @PathVariable UUID id, @PathVariable UUID qid) {
         return ApiResponse.success(banks.copy(id(principal), id, qid));
+    }
+
+    @PostMapping("/question-banks/{id}/questions/bulk-copy")
+    public ResponseDto<QuestionBanks.Copied> bulkCopy(Principal principal, @PathVariable UUID id,
+            @Valid @RequestBody QuestionBanks.BulkCopy input) {
+        return ApiResponse.success(banks.bulkCopy(id(principal), id, input));
+    }
+
+    @PostMapping(value = "/question-banks/{id}/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseDto<QuestionCsvImport.Preview> previewBank(Principal principal, @PathVariable UUID id,
+            @RequestPart MultipartFile file) {
+        return ApiResponse.success(imports.previewBank(id(principal), id, file));
+    }
+
+    @PostMapping("/question-banks/{id}/import")
+    public ResponseDto<QuestionCsvImport.Imported> applyBank(Principal principal, @PathVariable UUID id,
+            @Valid @RequestBody QuestionCsvImport.BankApply input) {
+        return ApiResponse.success(imports.applyBank(id(principal), id, input));
     }
 
     @PostMapping("/quizzes/{id}/draft/questions/from-bank")

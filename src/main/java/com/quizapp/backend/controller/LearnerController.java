@@ -68,8 +68,20 @@ public class LearnerController {
     @GetMapping(ME + "/attempts")
     public ResponseEntity<ResponseDto<PaginationPayload<LearnerDtos.AttemptSummary>>> history(Principal actor,
             @RequestParam(required = false) QuizPolicy.Mode mode, @RequestParam(required = false) AttemptStatus status,
+            @RequestParam(required = false) UUID classroomId, @RequestParam(required = false) UUID assignmentId,
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(ApiResponse.success(learners.history(id(actor), mode, status, page, size)));
+        return ResponseEntity.ok(ApiResponse.success(learners.history(id(actor), mode, status, classroomId, assignmentId, page, size)));
+    }
+
+    @GetMapping(ME + "/history-filters")
+    public ResponseDto<LearnerDtos.HistoryFilters> historyFilters(Principal actor) {
+        return ApiResponse.success(learners.historyFilters(id(actor)));
+    }
+
+    @GetMapping(ME + "/records")
+    public ResponseDto<PaginationPayload<LearnerDtos.PersonalRecord>> records(Principal actor,
+            @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.success(learners.records(id(actor), page, size));
     }
 
     @PostMapping(ME + "/play/{code}/start")

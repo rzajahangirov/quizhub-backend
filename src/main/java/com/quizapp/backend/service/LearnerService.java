@@ -78,8 +78,17 @@ public class LearnerService {
     }
 
     public PaginationPayload<LearnerDtos.AttemptSummary> history(UUID student, QuizPolicy.Mode mode,
-                                                                 AttemptStatus status, int page, int size) {
-        return learning.history(student, mode == null ? "" : mode.name(), status == null ? "" : status.name(), page, size);
+                                                                 AttemptStatus status, UUID classroomId, UUID assignmentId, int page, int size) {
+        return learning.history(student, mode == null ? "" : mode.name(), status == null ? "" : status.name(),
+                classroomId, assignmentId, page, size);
+    }
+
+    public LearnerDtos.HistoryFilters historyFilters(UUID student) {
+        return learning.historyFilters(student);
+    }
+
+    public PaginationPayload<LearnerDtos.PersonalRecord> records(UUID student, int page, int size) {
+        return learning.records(student, page, size);
     }
 
     public LearnerDtos.CatalogQuiz visibleQuiz(UUID quizId) {

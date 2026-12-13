@@ -35,6 +35,8 @@ public class QuestionBanks {
     public record Bank(UUID id, String name, String description, int revision, boolean archived) {}
     public record Item(UUID id, int revision, TypedQuestion question) {}
     public record Input(@NotBlank @Size(max = 100) String name, @Size(max = 1000) String description, @Min(0) Integer revision) {}
+    public record BulkCopy(@NotNull UUID targetBankId, @NotNull @Size(min = 1, max = 100) List<@NotNull UUID> questionIds) {}
+    public record Copied(int copied) {}
     public record Edit(@NotNull @Min(0) Integer revision, @NotNull @Valid TypedQuestion question) {}
 
     @Transactional(readOnly = true)
@@ -124,6 +126,34 @@ public class QuestionBanks {
     public Item copy(UUID owner, UUID id, UUID qid) {
         mutable(owner, id);
         return insert(id, item(id, qid).question());
+    }
+
+    public Copied bulkCopy(UUID owner, UUID source, BulkCopy input) {
+        var target = input.targetBankId();
+        if (source.compareTo(target) <= 0) {
+            mutable(owner, source);
+            if (!source.equals(target)) mutable(owner, target);
+        } else {
+            mutable(owner, target);
+            mutable(owner, source);
+        }
+        var selected = jdbc.sql("select * from bank_questions where bank_id = :bank and id in (:ids)")
+                .param("bank", source).param("ids", input.questionIds()).query(this::item).list();
+        if (selected.size() != input.questionIds().size()) {
+            throw new ResourceNotFoundException("Bank selection must contain distinct questions from the source bank");
+        }
+        for (var item : selected) {
+            insert(target, item.question());
+        }
+        return new Copied(selected.size());
+    }
+
+    public int importQuestions(UUID owner, UUID bank, List<TypedQuestion> questions) {
+        mutable(owner, bank);
+        for (var question : questions) {
+            insert(bank, question);
+        }
+        return questions.size();
     }
 
     @Transactional(readOnly = true)

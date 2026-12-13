@@ -35,9 +35,11 @@ public class CatalogController {
             @RequestParam(defaultValue = "") @Size(max = 30) String tag,
             @RequestParam(required = false) QuizPolicy.Mode mode,
             @RequestParam(defaultValue = "newest") LearnerDtos.Sort sort,
+            @RequestParam(required = false) CatalogReader.Duration duration,
+            @RequestParam(required = false) com.quizapp.backend.dtos.product.TypedQuestion.Type questionType,
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         var filter = new CatalogReader.Filter(q, category, difficulty == null ? "" : difficulty.name(), language,
-                mode == null ? "" : mode.name(), tag, sort);
+                mode == null ? "" : mode.name(), tag, sort, duration, questionType == null ? "" : questionType.name());
         return ResponseEntity.ok(ApiResponse.success(catalog.list(filter, page, size)));
     }
 

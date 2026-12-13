@@ -38,15 +38,30 @@ public class QuestionCsvImport {
     private final JdbcClient jdbc;
     private final QuizDraftAccess access;
     private final QuestionService questions;
+    private final QuestionBanks banks;
     private final ObjectMapper json;
 
     public record Row(long row, String text, List<String> errors) {}
     public record Preview(UUID importId, List<Row> rows, boolean valid) {}
+    public record BankApply(@NotNull UUID importId) {}
+    public record Imported(int imported) {}
     public record Apply(@NotNull UUID importId, @NotNull @Min(0) Integer revision) {}
 
     @Transactional
     public Preview preview(UUID owner, UUID quiz, MultipartFile file) {
         access.owned(owner, quiz);
+        return preview(owner, quiz, null, file);
+    }
+
+    @Transactional
+    public Preview previewBank(UUID owner, UUID bank, MultipartFile file) {
+        if (banks.get(owner, bank).archived()) {
+            throw new com.quizapp.backend.exception.ConflictException("The question bank is archived");
+        }
+        return preview(owner, null, bank, file);
+    }
+
+    private Preview preview(UUID owner, UUID quiz, UUID bank, MultipartFile file) {
         if (file.isEmpty() || file.getSize() > 2 * 1024 * 1024) {
             throw new BusinessRuleException("Select a CSV file up to 2 MB");
         }
@@ -82,9 +97,9 @@ public class QuestionCsvImport {
             return new Preview(null, rows, false);
         }
         UUID id = jdbc.sql("""
-                insert into question_imports (quiz_id, owner_id, questions, expires_at)
-                values (:quiz, :owner, cast(:questions as jsonb), now() + interval '30 minutes') returning id
-                """).param("quiz", quiz).param("owner", owner).param("questions", json.writeValueAsString(validated))
+                insert into question_imports (quiz_id, bank_id, owner_id, questions, expires_at)
+                values (:quiz, :bank, :owner, cast(:questions as jsonb), now() + interval '30 minutes') returning id
+                """).param("quiz", quiz).param("bank", bank).param("owner", owner).param("questions", json.writeValueAsString(validated))
                 .query(UUID.class).single();
         return new Preview(id, rows, true);
     }
@@ -98,6 +113,17 @@ public class QuestionCsvImport {
                 .query((rs, row) -> List.of(json.readValue(rs.getString(1), TypedQuestion[].class))).optional()
                 .orElseThrow(() -> new ResourceNotFoundException("Question import preview is missing or expired"));
         return questions.importQuestions(owner, quiz, input.revision(), content);
+    }
+
+    @Transactional
+    public Imported applyBank(UUID owner, UUID bank, BankApply input) {
+        var content = jdbc.sql("""
+                delete from question_imports where id = :id and owner_id = :owner and bank_id = :bank and expires_at > now()
+                returning questions
+                """).param("id", input.importId()).param("owner", owner).param("bank", bank)
+                .query((rs, row) -> List.of(json.readValue(rs.getString(1), TypedQuestion[].class))).optional()
+                .orElseThrow(() -> new ResourceNotFoundException("Question import preview is missing or expired"));
+        return new Imported(banks.importQuestions(owner, bank, content));
     }
 
     @Scheduled(fixedDelay = 900_000, initialDelay = 900_000)

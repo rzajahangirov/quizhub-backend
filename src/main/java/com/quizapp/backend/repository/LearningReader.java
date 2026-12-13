@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 @Repository
@@ -18,6 +19,10 @@ import java.util.UUID;
 public class LearningReader {
     private static final String FROM = """
             from attempts a join quiz_versions v on v.id = a.quiz_version_id
+            where a.student_id = :student
+            """;
+    private static final String OWN_ASSIGNMENTS = """
+            from attempts a join assignments x on x.id = a.assignment_id join classrooms c on c.id = x.classroom_id
             where a.student_id = :student
             """;
     private static final String COMPLETED = " and a.status in ('SUBMITTED','TIMED_OUT') and a.grading_status is distinct from 'PENDING'";
@@ -30,15 +35,27 @@ public class LearningReader {
     private final JdbcClient jdbc;
 
     public PaginationPayload<LearnerDtos.AttemptSummary> history(UUID student, String mode, String status, int page, int size) {
-        String scope = FROM + " and (:mode = '' or a.play_mode = :mode) and (:status = '' or a.status::text = :status)";
+        return history(student, mode, status, null, null, page, size);
+    }
+
+    public PaginationPayload<LearnerDtos.AttemptSummary> history(UUID student, String mode, String status,
+                                                                  UUID classroom, UUID assignment, int page, int size) {
+        String scope = FROM + """
+                 and (:mode = '' or a.play_mode = :mode) and (:status = '' or a.status::text = :status)
+                 and (cast(:assignment as uuid) is null or a.assignment_id = :assignment)
+                 and (cast(:classroom as uuid) is null or exists (
+                     select from assignments x where x.id = a.assignment_id and x.classroom_id = :classroom
+                 ))
+                """;
         long total = jdbc.sql("select count(*) " + scope).param("student", student).param("mode", mode).param("status", status)
-                .query(Long.class).single();
+                .param("classroom", classroom).param("assignment", assignment).query(Long.class).single();
         var values = jdbc.sql("""
                 select a.id, v.quiz_id, v.title, v.category, a.play_mode, a.status, a.finished_at,
                        case when a.grading_status is distinct from 'PENDING' then
                            round(100.0 * coalesce(a.earned_points, a.score) / coalesce(a.max_points, a.total_questions), 2) end percent
                 """ + scope + " order by a.started_at desc, a.id limit :size offset :offset")
-                .param("student", student).param("mode", mode).param("status", status).param("size", size)
+                .param("student", student).param("mode", mode).param("status", status)
+                .param("classroom", classroom).param("assignment", assignment).param("size", size)
                 .param("offset", (long) page * size)
                 .query((rs, index) -> {
                     var date = rs.getTimestamp("finished_at");
@@ -47,6 +64,34 @@ public class LearningReader {
                             AttemptStatus.valueOf(rs.getString("status")), rs.getBigDecimal("percent"), date == null ? null : date.toInstant());
                 }).list();
         return CatalogReader.pagination(values, page, size, total);
+    }
+
+    public LearnerDtos.HistoryFilters historyFilters(UUID student) {
+        List<LearnerDtos.HistoryClassroom> classrooms = jdbc.sql(
+                "select distinct c.id, c.name " + OWN_ASSIGNMENTS + " order by c.name, c.id")
+                .param("student", student).query((rs, n) ->
+                        new LearnerDtos.HistoryClassroom(rs.getObject(1, UUID.class), rs.getString(2))).list();
+        List<LearnerDtos.HistoryAssignment> assignments = jdbc.sql(
+                "select distinct x.id, x.classroom_id, x.title " + OWN_ASSIGNMENTS + " order by x.title, x.id")
+                .param("student", student).query((rs, n) ->
+                        new LearnerDtos.HistoryAssignment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3))).list();
+        return new LearnerDtos.HistoryFilters(classrooms, assignments);
+    }
+
+    public PaginationPayload<LearnerDtos.PersonalRecord> records(UUID student, int page, int size) {
+        String scope = FROM + COMPLETED;
+        long total = jdbc.sql("select count(distinct v.quiz_id) " + scope).param("student", student).query(Long.class).single();
+        var items = jdbc.sql("""
+                select * from (
+                    select distinct on (v.quiz_id) v.quiz_id, a.id, v.title, v.version_number, a.finished_at,
+                    """ + PERCENT + " percent " + scope + """
+                    order by v.quiz_id, percent desc, a.finished_at, a.id
+                ) best order by finished_at desc, quiz_id limit :size offset :offset
+                """).param("student", student).param("size", size).param("offset", (long) page * size)
+                .query((rs, n) -> new LearnerDtos.PersonalRecord(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                        rs.getString(3), rs.getInt(4), rs.getBigDecimal(6).setScale(2, java.math.RoundingMode.HALF_UP),
+                        rs.getTimestamp(5).toInstant())).list();
+        return CatalogReader.pagination(items, page, size, total);
     }
 
     public LearnerDtos.Progress progress(UUID student, int days, OffsetDateTime asOf, LearnerDtos.Profile profile, String mode, String category) {

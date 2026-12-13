@@ -51,6 +51,16 @@ public class CatalogReader {
                    and (:language = '' or v.product_settings ->> 'language' = :language)
                    and (:mode = '' or v.product_settings ->> 'mode' = :mode)
                    and (:tag = '' or jsonb_exists(v.product_settings -> 'tags', :tag))
+                   and case :duration
+                       when 'SHORT' then v.time_limit_sec <= 300
+                       when 'MEDIUM' then v.time_limit_sec between 301 and 900
+                       when 'LONG' then v.time_limit_sec > 900
+                       when 'UNTIMED' then v.time_limit_sec is null
+                       else true end
+                   and (:questionType = '' or exists (
+                       select from questions x where x.quiz_version_id = v.id
+                       and coalesce(x.product_question ->> 'type', 'SINGLE_CHOICE') = :questionType
+                   ))
                    and
                 """ + VISIBLE;
         long total = filters(jdbc.sql("select count(*) " + FROM + where), filter).query(Long.class).single();
@@ -104,7 +114,9 @@ public class CatalogReader {
         String pattern = filter.q().strip().toLowerCase(Locale.ROOT);
         return stmt.param("pattern", pattern.isEmpty() ? "" : "%" + pattern.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
                 .param("category", filter.category()).param("difficulty", filter.difficulty()).param("language", filter.language())
-                .param("mode", filter.mode()).param("tag", filter.tag().toLowerCase(Locale.ROOT));
+                .param("mode", filter.mode()).param("tag", filter.tag().toLowerCase(Locale.ROOT))
+                .param("duration", filter.duration() == null ? "" : filter.duration().name())
+                .param("questionType", filter.questionType());
     }
 
     private static CatalogQuiz map(ResultSet rs, int ignored) throws SQLException {
@@ -116,5 +128,8 @@ public class CatalogReader {
                 rs.getBigDecimal("rating"), rs.getLong("rating_count"), rs.getLong("completed"));
     }
 
-    public record Filter(String q, String category, String difficulty, String language, String mode, String tag, Sort sort) {}
+    public enum Duration { SHORT, MEDIUM, LONG, UNTIMED }
+
+    public record Filter(String q, String category, String difficulty, String language, String mode, String tag,
+                         Sort sort, Duration duration, String questionType) {}
 }

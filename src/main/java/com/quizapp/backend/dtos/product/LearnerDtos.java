@@ -30,6 +30,11 @@ public final class LearnerDtos {
     public record Rating(@Min(1) @Max(5) int rating) {}
     public record Start(@Size(max = 72) String accessPassword) {}
     public record Resume(UUID attemptId, String attemptToken, String code, boolean showLeaderboard) {}
+    public record HistoryClassroom(UUID id, String title) {}
+    public record HistoryAssignment(UUID id, UUID classroomId, String title) {}
+    public record HistoryFilters(List<HistoryClassroom> classrooms, List<HistoryAssignment> assignments) {}
+    public record PersonalRecord(UUID quizId, UUID attemptId, String title, int versionNumber, BigDecimal percent, Instant finishedAt) {}
+
     public record AttemptSummary(UUID id, UUID quizId, String title, String category, QuizPolicy.Mode mode,
                                  AttemptStatus status, BigDecimal percent, Instant finishedAt) {}
     public record Category(String category, long completed, BigDecimal average) {}
