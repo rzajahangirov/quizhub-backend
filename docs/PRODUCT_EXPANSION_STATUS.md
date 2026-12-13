@@ -22,8 +22,9 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-012 | PARTIAL | Six global metrics, deterministic SQL sort, consent, period, minimum samples and own rank. Full tie/property matrix pending. |
 | V2-013 | DONE | Unique logical quiz credits, concurrent finalization, guest exclusion and moderation filtering. |
 | V2-014 | PARTIAL | UTC streak, goal progress and six deduplicated personal awards. Classroom/live awards pending. |
-| V2-015–016 | NOT_STARTED | Classroom and assignments. |
-| V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook and notification pending. |
+| V2-015 | DONE | Invite rotation, approval, idempotent join, owner/student isolation and historical grades. |
+| V2-016 | DONE | Pinned version, recipient snapshot, optional late cutoff and concurrent admission tested. |
+| V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook, BEST/LATEST, excused and CSV available. Direct notification pending. |
 | V2-018–027 | NOT_STARTED | Live, operations, integrity, notifications, AI and moderation. |
 | V2-028 | PARTIAL | Baseline Maven, frontend build, unit tests and legacy Chrome. Real v2 integration and migration upgrade pending. |
 | V2-029 | PARTIAL | Frontend handoff pushed. Backend feature delivery in progress. |
@@ -35,3 +36,7 @@ Migrations V8 and V9 add versioned question content, per-attempt typed answers a
 ## B3 ranked credits and personal awards
 
 V10 persists score facts once per learner and logical quiz. Rankings use high-precision PostgreSQL arithmetic, terminal grades, current consent and moderation. Personal badges are reconciled idempotently when the owner opens their achievements. Flyway V10 Maven verify passed 39 tests with zero failures, errors or skips. The concurrent test submits two separate attempts for the same quiz and confirms one credit.
+
+## B4 classrooms and assignments
+
+V11 stores classrooms, enrolment, assignment recipient snapshots and assignment attempts. The recipient and assignment rows are locked during start, with a partial unique index for active attempts. Assignment results are excluded from public quiz standings and catalog activity. Maven verify passed 40 tests with zero failures, errors or skips. The classroom test covers two concurrent starts, final grade persistence after leaving and formula-safe CSV output.

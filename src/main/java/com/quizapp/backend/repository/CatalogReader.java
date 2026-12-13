@@ -36,7 +36,7 @@ public class CatalogReader {
                    (select count(*) from questions x where x.quiz_version_id = v.id) question_count,
                    (select round(avg(r.rating), 2) from quiz_ratings r where r.quiz_id = q.id) rating,
                    (select count(*) from quiz_ratings r where r.quiz_id = q.id) rating_count,
-                   (select count(*) from attempts a where a.quiz_version_id = v.id and a.status in ('SUBMITTED','TIMED_OUT')) completed
+                   (select count(*) from attempts a where a.quiz_version_id = v.id and a.status in ('SUBMITTED','TIMED_OUT') and a.assignment_id is null and a.grading_status is distinct from 'PENDING') completed
             """;
 
     private final JdbcClient jdbc;

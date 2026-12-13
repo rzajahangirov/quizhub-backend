@@ -95,9 +95,25 @@ public class PlayServiceImpl implements PlayService {
         productRules.requireJoin(version, now, accessPassword, true);
         var policy = QuizPolicy.of(version);
         if (studentId != null && policy.mode() == QuizPolicy.Mode.ASSESSMENT && policy.attemptLimit() != null
-                && attempts.countByStudentIdAndQuizVersionQuizIdAndPlayMode(studentId, quiz.getId(), policy.mode()) >= policy.attemptLimit()) {
+                && attempts.countByStudentIdAndQuizVersionQuizIdAndPlayModeAndAssignmentIdIsNull(studentId, quiz.getId(), policy.mode()) >= policy.attemptLimit()) {
             throw new ConflictException("The student has reached the attempt limit");
         }
+        boolean eligible = studentId != null && optedIn && policy.rankedEnabled()
+                && policy.visibility() == QuizPolicy.Visibility.PUBLIC && !quiz.isPublicHidden();
+        return createAttempt(version, playerName, studentId, eligible, null, null, now);
+    }
+
+    @Override
+    @Transactional
+    public AttemptDtos.Started startAssigned(QuizVersion version, UUID studentId, UUID assignmentId, Instant cutoff) {
+        var profile = learners.profile(studentId, false);
+        return createAttempt(version, profile.alias(), studentId, false, assignmentId, cutoff,
+                clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private AttemptDtos.Started createAttempt(QuizVersion version, String playerName, UUID studentId, boolean eligible,
+                                               UUID assignmentId, Instant cutoff, Instant now) {
+        var policy = QuizPolicy.of(version);
         List<QuizDtos.QuestionView> source = new ArrayList<>(quizViews.questions(version.getId()));
         if (source.isEmpty()) {
             throw new ConflictException("Published quiz has no questions");
@@ -113,9 +129,8 @@ public class PlayServiceImpl implements PlayService {
             }
         }
         String token = tokens.generate();
-        boolean eligible = studentId != null && optedIn && policy.rankedEnabled()
-                && policy.visibility() == QuizPolicy.Visibility.PUBLIC && !quiz.isPublicHidden();
-        Attempt attempt = storeAttempt(version, playerName, source.size(), now, tokens.hash(token), studentId, eligible);
+        Attempt attempt = storeAttempt(version, playerName, source.size(), now, tokens.hash(token), studentId, eligible,
+                assignmentId, cutoff);
         attempt.setMaxPoints(source.stream().mapToInt(question -> question.typed() == null ? 1 : question.typed().points()).sum());
         List<AttemptAnswer> snapshots = snapshot(attempt, source);
         answers.saveAll(snapshots);
@@ -124,7 +139,7 @@ public class PlayServiceImpl implements PlayService {
     }
 
     private Attempt storeAttempt(QuizVersion version, String playerName, int total, Instant now, String hash,
-                                 UUID studentId, boolean eligible) {
+                                 UUID studentId, boolean eligible, UUID assignmentId, Instant cutoff) {
         var policy = QuizPolicy.of(version);
         var attempt = new Attempt();
         attempt.setQuizVersion(version);
@@ -133,14 +148,15 @@ public class PlayServiceImpl implements PlayService {
         attempt.setAccessExpiresAt(now.plus(Duration.ofDays(7)));
         attempt.setStartedAt(now);
         attempt.setStudentId(studentId);
-        attempt.setPlayMode(policy.mode());
+        attempt.setAssignmentId(assignmentId);
+        attempt.setPlayMode(assignmentId == null ? policy.mode() : QuizPolicy.Mode.ASSESSMENT);
         attempt.setRankEligible(eligible);
         if (version.getTimeLimitSec() != null) {
             attempt.setExpiresAt(now.plusSeconds(version.getTimeLimitSec()));
         }
-        if (policy.closePolicy() == QuizPolicy.Close.HARD && policy.closes() != null
-                && (attempt.getExpiresAt() == null || attempt.getExpiresAt().isAfter(policy.closes()))) {
-            attempt.setExpiresAt(policy.closes());
+        Instant hardClose = assignmentId != null ? cutoff : policy.closePolicy() == QuizPolicy.Close.HARD ? policy.closes() : null;
+        if (hardClose != null && (attempt.getExpiresAt() == null || attempt.getExpiresAt().isAfter(hardClose))) {
+            attempt.setExpiresAt(hardClose);
         }
         attempt.setTotalQuestions(total);
         return attempts.save(attempt);

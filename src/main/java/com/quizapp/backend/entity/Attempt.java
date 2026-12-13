@@ -67,6 +67,8 @@ public class Attempt {
     @Column(name = "student_id")
     private UUID studentId;
 
+    private UUID assignmentId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "play_mode", nullable = false, length = 10)
     private QuizPolicy.Mode playMode = QuizPolicy.Mode.ASSESSMENT;

@@ -45,7 +45,7 @@ public class LearnerRepository {
         return jdbc.sql("""
                 select exists (select from attempts a join quiz_versions played on played.id = a.quiz_version_id
                     join quiz_versions current on current.quiz_id = played.quiz_id and current.status = 'PUBLISHED'
-                    where a.student_id = :student and played.quiz_id = :quiz and a.status in ('SUBMITTED','TIMED_OUT')
+                    where a.student_id = :student and played.quiz_id = :quiz and a.assignment_id is null and a.grading_status is distinct from 'PENDING' and a.status in ('SUBMITTED','TIMED_OUT')
                     and current.product_settings ->> 'ratingsEnabled' = 'true')
                 """).param("student", student).param("quiz", quiz).query(Boolean.class).single();
     }
