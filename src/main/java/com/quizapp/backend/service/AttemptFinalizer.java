@@ -45,7 +45,7 @@ public class AttemptFinalizer {
 
     public void submit(Attempt attempt, Instant now) {
         var rows = answers.findByAttemptIdOrderByQuestionPositionAsc(attempt.getId());
-        if (attempt.getQuizVersion().getProductSettings() == null
+        if (attempt.getAssignmentId() == null && attempt.getQuizVersion().getProductSettings() == null
                 && rows.stream().noneMatch(AttemptAnswer::isTypedQuestion)
                 && rows.stream().anyMatch(answer -> !answer.answered())) {
             throw new BusinessRuleException("Answer every question before submitting");

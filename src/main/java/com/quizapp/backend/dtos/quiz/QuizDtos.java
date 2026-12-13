@@ -57,6 +57,7 @@ public final class QuizDtos {
         private Boolean rankedEnabled;
         private Boolean integrityEnabled;
         private Boolean ratingsEnabled;
+        private Boolean practiceFeedback;
         @Size(max = 10) private List<@NotBlank @Size(max = 30) String> tags;
         private Instant availableFrom;
         @Setter(lombok.AccessLevel.NONE) private boolean availableFromPresent;
@@ -108,7 +109,7 @@ public final class QuizDtos {
 
         public boolean hasProductSettings() {
             return visibility != null || mode != null || difficulty != null || language != null || reviewPolicy != null
-                    || closePolicy != null || rankedEnabled != null || integrityEnabled != null || ratingsEnabled != null
+                    || closePolicy != null || rankedEnabled != null || integrityEnabled != null || ratingsEnabled != null || practiceFeedback != null
                     || tags != null || availableFromPresent || availableUntilPresent || passingPercentPresent || attemptLimitPresent || poolSizePresent || accessPasswordPresent;
         }
 

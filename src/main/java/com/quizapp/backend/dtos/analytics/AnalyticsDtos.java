@@ -32,6 +32,7 @@ public final class AnalyticsDtos {
     public record Stats(UUID versionId, Summary summary, Distribution distribution, List<QuestionStats> hardest) {
     }
 
-    public record LeaderboardEntry(int rank, String playerName, int score, int totalQuestions, Instant finishedAt) {
+    public record LeaderboardEntry(int rank, String playerName, int score, int totalQuestions, Instant finishedAt,
+                                   BigDecimal earnedPoints, Integer maxPoints) {
     }
 }

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "QuizHub product expansion",
-    "version": "2.0.0-rc.1",
-    "description": "Additive contract over the existing v1 API. Proposed operations are delivery backlog until their schemas and acceptance tests are recorded."
+    "version": "2.0.0-rc.2",
+    "description": "Additive v2 contract over /api/v1. Delivery status and verification evidence are documented in PRODUCT_EXPANSION_STATUS.md."
   },
   "servers": [
     {
@@ -2132,8 +2132,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful post",
+          "201": {
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
@@ -2141,7 +2141,23 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "additionalProperties": true
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentType": {
+                          "type": "string",
+                          "enum": [
+                            "image/png",
+                            "image/jpeg"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "contentType"
+                      ]
                     },
                     "message": {
                       "type": "string"
@@ -2187,6 +2203,9 @@
         "security": [
           {
             "accountBearer": []
+          },
+          {
+            "attemptBearer": []
           }
         ],
         "parameters": [
@@ -2202,23 +2221,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful get",
+            "description": "Protected image",
             "content": {
-              "application/json": {
+              "image/png": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": true
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -2249,27 +2263,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful delete",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": true
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
+          "204": {
+            "description": "Unreferenced media removed"
           },
           "default": {
             "$ref": "#/components/responses/Failure"
@@ -2398,7 +2393,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful put",
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
@@ -2412,11 +2407,25 @@
                         },
                         "answeredCount": {
                           "type": "integer"
+                        },
+                        "totalQuestions": {
+                          "type": "integer"
+                        },
+                        "feedback": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/PracticeFeedback"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "saved",
-                        "answeredCount"
+                        "answeredCount",
+                        "totalQuestions"
                       ]
                     },
                     "message": {
@@ -2477,8 +2486,26 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Successful put with no body"
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "null"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Failure"
@@ -2550,6 +2577,29 @@
           },
           "default": {
             "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "VISIBILITY_HIDDEN",
+                      "FULLSCREEN_EXIT",
+                      "RECONNECT"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            }
           }
         }
       }
@@ -2756,7 +2806,7 @@
       "get": {
         "summary": "Bounded authorized spreadsheet",
         "x-role": "T",
-        "x-contract-detail": "proposed",
+        "x-contract-detail": "specified",
         "security": [
           {
             "accountBearer": []
@@ -2770,6 +2820,63 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASSESSMENT",
+                "PRACTICE"
+              ]
+            }
+          },
+          {
+            "name": "classroomId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           }
         ],
@@ -2795,7 +2902,7 @@
       "get": {
         "summary": "Summary report; may instead use documented frontend print/download with real PDF",
         "x-role": "T",
-        "x-contract-detail": "proposed",
+        "x-contract-detail": "specified",
         "security": [
           {
             "accountBearer": []
@@ -2809,6 +2916,63 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASSESSMENT",
+                "PRACTICE"
+              ]
+            }
+          },
+          {
+            "name": "classroomId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           }
         ],
@@ -2866,7 +3030,37 @@
           "default": {
             "$ref": "#/components/responses/Failure"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "FINALIZED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
       }
     },
     "/teacher/grading/answers/{id}": {
@@ -5500,7 +5694,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful get",
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
@@ -5553,7 +5747,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful post",
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
@@ -5575,6 +5769,16 @@
           },
           "default": {
             "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "description": "AI_NOT_CONFIGURED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -5600,16 +5804,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful post",
+          "201": {
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "data": {
-                      "type": "object",
-                      "additionalProperties": true
+                      "$ref": "#/components/schemas/AiJob"
                     },
                     "message": {
                       "type": "string"
@@ -5624,6 +5827,16 @@
           },
           "default": {
             "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "description": "AI_NOT_CONFIGURED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -5636,10 +5849,49 @@
                   "file": {
                     "type": "string",
                     "format": "binary"
+                  },
+                  "topic": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "AZ",
+                      "EN"
+                    ]
+                  },
+                  "difficulty": {
+                    "type": "string",
+                    "enum": [
+                      "EASY",
+                      "MEDIUM",
+                      "HARD"
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "SINGLE_CHOICE",
+                      "MULTIPLE_CHOICE",
+                      "TRUE_FALSE",
+                      "SHORT_ANSWER",
+                      "NUMERIC",
+                      "MATCHING",
+                      "ESSAY"
+                    ]
                   }
                 },
                 "required": [
-                  "file"
+                  "file",
+                  "count",
+                  "language",
+                  "difficulty",
+                  "type"
                 ]
               }
             }
@@ -6335,6 +6587,247 @@
           }
         }
       }
+    },
+    "/quizzes/{id}/insights": {
+      "get": {
+        "summary": "Filtered teacher-owned, weighted version statistics",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASSESSMENT",
+                "PRACTICE"
+              ]
+            }
+          },
+          {
+            "name": "classroomId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InsightSummary"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/quizzes/{id}/attempts/{attemptId}/events": {
+      "get": {
+        "summary": "Read bounded advisory integrity events for an owned quiz",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/ai/documents/preview": {
+      "post": {
+        "summary": "Preview bounded PDF or DOCX text before AI generation",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6763,6 +7256,9 @@
           "passwordRequired": {
             "type": "boolean",
             "readOnly": true
+          },
+          "practiceFeedback": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7120,6 +7616,23 @@
           },
           "unit": {
             "type": "string"
+          },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "feedback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PracticeFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7380,9 +7893,6 @@
           "pendingManualCount": {
             "type": "integer"
           },
-          "reviewAvailable": {
-            "type": "boolean"
-          },
           "reviewReleaseAt": {
             "anyOf": [
               {
@@ -7449,6 +7959,26 @@
                 "type": "null"
               }
             ]
+          },
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "totalQuestions": {
+            "type": "integer"
+          },
+          "durationSec": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -8121,6 +8651,34 @@
           "answerCount": {
             "type": "integer",
             "description": "Host-only count of accepted round answers"
+          },
+          "title": {
+            "type": "string"
+          },
+          "lastRound": {
+            "type": "boolean"
+          },
+          "ownPoints": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ownCorrect": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "correctOptionIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -8524,6 +9082,122 @@
           "assignments",
           "students"
         ]
+      },
+      "PracticeFeedback": {
+        "type": "object",
+        "properties": {
+          "correct": {
+            "type": "boolean"
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "correct"
+        ]
+      },
+      "InsightSummary": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "integer"
+          },
+          "abandoned": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "learners": {
+            "type": "integer"
+          },
+          "guests": {
+            "type": "integer"
+          },
+          "passes": {
+            "type": "integer"
+          },
+          "passEligible": {
+            "type": "integer"
+          },
+          "presented": {
+            "type": "integer"
+          },
+          "correct": {
+            "type": "integer"
+          },
+          "partial": {
+            "type": "integer"
+          },
+          "blank": {
+            "type": "integer"
+          },
+          "averagePercent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "bestPercent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "medianPercent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "meanDurationSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "medianDurationSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "versionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "completed": {
+                  "type": "integer"
+                },
+                "averagePercent": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {

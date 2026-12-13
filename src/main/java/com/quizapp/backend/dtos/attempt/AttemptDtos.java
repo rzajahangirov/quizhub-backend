@@ -38,7 +38,7 @@ public final class AttemptDtos {
 
     public record Question(UUID id, String text, int position, List<Choice> options, UUID selectedOptionId,
                            TypedQuestion.Type type, Integer points, String unit, TypedQuestion.Answer answer,
-                           boolean flagged, List<Choice> left, List<Choice> right, UUID mediaId) {
+                           boolean flagged, List<Choice> left, List<Choice> right, UUID mediaId, Feedback feedback) {
     }
 
     public record Started(UUID attemptId, String attemptToken, Instant serverTime, Instant expiresAt,
@@ -49,7 +49,9 @@ public final class AttemptDtos {
                            QuizSnapshot quiz, int answeredCount, int totalQuestions, List<Question> questions) {
     }
 
-    public record Saved(boolean saved, int answeredCount, int totalQuestions) {
+    public record Feedback(boolean correct, String explanation) {}
+
+    public record Saved(boolean saved, int answeredCount, int totalQuestions, Feedback feedback) {
     }
 
     public record Review(UUID questionId, String text, List<Choice> options,

@@ -75,14 +75,13 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     public List<AnalyticsDtos.LeaderboardEntry> leaderboard(String code) {
         var version = versions.findByQuizCodeAndQuizStatusAndStatus(
                         QuizCodes.normalize(code), QuizStatus.PUBLISHED, VersionStatus.PUBLISHED)
-                .filter(item -> item.isShowLeaderboard())
+                .filter(item -> item.isShowLeaderboard() && !item.getQuiz().isPublicHidden())
                 .orElseThrow(() -> new ResourceNotFoundException("Leaderboard not found"));
-        var top = attempts.findByQuizVersionIdAndStatusIn(version.getId(), COMPLETED,
-                PageRequest.of(0, 10, SCORE_ORDER)).getContent();
+        var top = attempts.quizLeaderboard(version.getId());
         var entries = new ArrayList<AnalyticsDtos.LeaderboardEntry>(top.size());
         for (Attempt row : top) {
             entries.add(new AnalyticsDtos.LeaderboardEntry(entries.size() + 1, row.getPlayerName(),
-                    row.getScore(), row.getTotalQuestions(), row.getFinishedAt()));
+                    row.getScore(), row.getTotalQuestions(), row.getFinishedAt(), row.getEarnedPoints(), row.getMaxPoints()));
         }
         return entries;
     }

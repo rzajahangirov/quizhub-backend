@@ -63,7 +63,8 @@ public class ProductQuizRules {
                 input.isPoolSizePresent() ? input.getPoolSize() : previous.poolSize(),
                 or(input.getRankedEnabled(), previous.rankedEnabled()),
                 or(input.getIntegrityEnabled(), previous.integrityEnabled()),
-                or(input.getRatingsEnabled(), previous.ratingsEnabled()), tags, draft.getAccessPasswordHash() != null);
+                or(input.getRatingsEnabled(), previous.ratingsEnabled()), tags, draft.getAccessPasswordHash() != null,
+                or(input.getPracticeFeedback(), mode == QuizPolicy.Mode.PRACTICE && previous.practiceFeedback()));
         draft.setProductSettings(policy);
         draft.setShowAnswerReview(review == QuizPolicy.Review.IMMEDIATE);
     }
@@ -72,6 +73,10 @@ public class ProductQuizRules {
         var policy = QuizPolicy.of(draft);
         if (policy.poolSize() != null && policy.poolSize() > content.size()) {
             throw new BusinessRuleException("Question pool size exceeds the number of questions");
+        }
+        if (policy.practiceFeedback() && (policy.mode() != QuizPolicy.Mode.PRACTICE || policy.reviewPolicy() != QuizPolicy.Review.IMMEDIATE
+                || content.stream().anyMatch(question -> question.typed() != null && question.typed().type() == TypedQuestion.Type.ESSAY))) {
+            throw new BusinessRuleException("Per-question feedback requires an auto-graded practice quiz with immediate review");
         }
         if (policy.rankedEnabled() && (policy.visibility() != QuizPolicy.Visibility.PUBLIC || policy.mode() != QuizPolicy.Mode.ASSESSMENT
                 || policy.passwordRequired() || policy.poolSize() != null || content.size() < 5
@@ -97,7 +102,7 @@ public class ProductQuizRules {
     private static QuizPolicy policyWithReview(QuizPolicy source, QuizPolicy.Review review) {
         return new QuizPolicy(source.visibility(), source.mode(), source.difficulty(), source.language(), source.availableFrom(),
                 source.availableUntil(), review, source.closePolicy(), source.passingPercent(), source.attemptLimit(),
-                source.poolSize(), source.rankedEnabled(), source.integrityEnabled(), source.ratingsEnabled(), source.tags(), source.passwordRequired());
+                source.poolSize(), source.rankedEnabled(), source.integrityEnabled(), source.ratingsEnabled(), source.tags(), source.passwordRequired(), source.practiceFeedback());
     }
 
     private static String iso(Instant value) {

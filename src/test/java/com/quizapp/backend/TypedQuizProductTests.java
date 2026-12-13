@@ -85,6 +85,30 @@ class TypedQuizProductTests extends PostgresTestSupport {
         assertThat(attempts.result(id, id).passed()).isTrue();
     }
 
+    @Test
+    void practiceFeedbackLocksTheAnswerAndSurvivesReconnect() {
+        UUID owner = teacher();
+        var quiz = quizzes.create(owner, new QuizDtos.CreateQuiz("Locked practice", null, "Test"));
+        var policy = new QuizDtos.PatchDraft();
+        policy.setRevision(0);
+        policy.setMode(com.quizapp.backend.dtos.product.QuizPolicy.Mode.PRACTICE);
+        policy.setPracticeFeedback(true);
+        int revision = quizzes.patch(owner, quiz.id(), policy).revision();
+        var added = questions.create(owner, quiz.id(), QuizDtos.QuestionInput.from(numeric("Measure", "10"), revision));
+        var published = versions.publish(owner, quiz.id(), added.revision());
+        var started = play.start(published.code(), "Practice Guest");
+        var id = started.attemptId();
+        UUID q = started.questions().getFirst().id();
+        var correct = answer(TypedQuestion.Type.NUMERIC, null, new BigDecimal("10"));
+        assertThat(started.questions().getFirst().feedback()).isNull();
+        assertThat(attempts.save(id, id, q, correct).feedback().correct()).isTrue();
+        assertThat(attempts.progress(id, id).questions().getFirst().feedback().correct()).isTrue();
+        assertThat(attempts.save(id, id, q, correct).feedback().correct()).isTrue();
+        assertThatThrownBy(() -> attempts.save(id, id, q, answer(TypedQuestion.Type.NUMERIC, null, BigDecimal.ZERO)))
+                .isInstanceOf(ConflictException.class);
+        assertThat(attempts.submit(id, id).percent()).isEqualByComparingTo("100");
+    }
+
     private UUID teacher() {
         return auth.register(new RegisterRequestDto("Instructor", UUID.randomUUID() + "@example.test", "Strong-fixture-password")).id();
     }

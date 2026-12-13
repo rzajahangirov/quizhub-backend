@@ -47,8 +47,8 @@ public class AttemptServiceImpl implements AttemptService {
         var stored = answers.findByAttemptIdOrderByQuestionPositionAsc(attemptId);
         int saved = (int) stored.stream().filter(AttemptAnswer::answered).count();
         return new AttemptDtos.Progress(attemptId, attempt.getStatus(), now, attempt.getExpiresAt(),
-                AttemptViews.quiz(attempt.getQuizVersion(), attempt.getTotalQuestions()), saved,
-                attempt.getTotalQuestions(), views.questions(attempt.getQuizVersion().getId(), stored));
+                AttemptViews.quiz(attempt.getQuizVersion(), attempt.getTotalQuestions(), attempt.getAssignmentId() != null), saved,
+                attempt.getTotalQuestions(), views.questions(attempt.getQuizVersion().getId(), stored, AttemptViews.practiceFeedback(attempt)));
     }
 
     @Override
@@ -69,9 +69,11 @@ public class AttemptServiceImpl implements AttemptService {
 
         var answer = answers.findByAttemptIdAndQuestionId(attemptId, questionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attempt question not found"));
+        boolean feedback = AttemptViews.practiceFeedback(attempt);
         if (answer.isTypedQuestion()) {
             var value = TypedScoring.validateAnswer(answer.getQuestion().getTyped(), answer.getQuestion().getAnswerScope(), input);
             if (!value.equals(answer.getProductAnswer())) {
+                requireEditable(answer, feedback);
                 answer.setProductAnswer(value);
                 answer.setAnsweredAt(now);
             }
@@ -83,11 +85,13 @@ public class AttemptServiceImpl implements AttemptService {
                 throw new BusinessRuleException("Option does not belong to the question");
             }
             if (!optionId.equals(answer.getOptionId())) {
+                requireEditable(answer, feedback);
                 answer.setOptionId(optionId);
                 answer.setAnsweredAt(now);
             }
         }
-        return new AttemptDtos.Saved(true, answers.countAnswered(attemptId), attempt.getTotalQuestions());
+        return new AttemptDtos.Saved(true, answers.countAnswered(attemptId), attempt.getTotalQuestions(),
+                feedback ? views.feedback(answer) : null);
     }
 
     @Override
@@ -195,6 +199,12 @@ public class AttemptServiceImpl implements AttemptService {
     }
 
     private record LockedAttempt(Attempt attempt, Instant now) {
+    }
+
+    private static void requireEditable(AttemptAnswer answer, boolean feedback) {
+        if (feedback && answer.answered()) {
+            throw new ConflictException("A practice answer is locked once feedback is available");
+        }
     }
 
     private static ResourceNotFoundException notFound() {

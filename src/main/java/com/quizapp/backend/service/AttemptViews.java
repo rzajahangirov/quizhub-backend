@@ -25,36 +25,55 @@ import java.util.stream.IntStream;
 public class AttemptViews {
     private final QuizViews quizzes;
     private final Clock clock;
+    private final com.quizapp.backend.repository.OptionRepository options;
 
-    public static AttemptDtos.QuizSnapshot quiz(QuizVersion version, int total) {
+    public static AttemptDtos.QuizSnapshot quiz(QuizVersion version, int total, boolean assignment) {
         var policy = QuizPolicy.of(version);
         return new AttemptDtos.QuizSnapshot(version.getTitle(), version.getCategory(), total,
                 version.getTimeLimitSec(), version.isShowLeaderboard(), version.isShowAnswerReview(),
-                policy.integrityEnabled(), version.getProductSettings() != null);
+                policy.integrityEnabled(), assignment || version.getProductSettings() != null);
     }
 
-    public List<AttemptDtos.Question> questions(UUID versionId, List<AttemptAnswer> answers) {
-        return questions(quizzes.questions(versionId), answers);
+    public List<AttemptDtos.Question> questions(UUID versionId, List<AttemptAnswer> answers, boolean feedback) {
+        return questions(quizzes.questions(versionId), answers, feedback);
     }
 
-    public List<AttemptDtos.Question> questions(List<QuizDtos.QuestionView> content, List<AttemptAnswer> answers) {
+    public List<AttemptDtos.Question> questions(List<QuizDtos.QuestionView> content, List<AttemptAnswer> answers, boolean feedback) {
         var byId = content.stream().collect(Collectors.toMap(QuizDtos.QuestionView::id, Function.identity()));
         return answers.stream().map(answer -> {
             var question = byId.get(answer.getQuestionId());
             var typed = question.typed();
+            var practice = feedback && answer.answered() ? feedback(answer, question) : null;
             if (typed == null) {
                 return new AttemptDtos.Question(question.id(), question.text(), answer.getQuestionPosition(),
                         choices(question, answer), answer.getOptionId(), null, 1, null, null,
-                        answer.isFlagged(), null, null, null);
+                        answer.isFlagged(), null, null, null, practice);
             }
             var matching = typed.type() == TypedQuestion.Type.MATCHING;
             return new AttemptDtos.Question(question.id(), question.text(), answer.getQuestionPosition(),
-                    matching ? List.of() : choices(question, answer), null, typed.type(), typed.points(), typed.unit(),
+                    matching ? List.of() : choices(question, answer),
+                    answer.getProductAnswer() == null ? null : answer.getProductAnswer().optionId(), typed.type(), typed.points(), typed.unit(),
                     answer.getProductAnswer(), answer.isFlagged(),
                     matching ? labels(TypedScoring.ids(question.answerScope(), "left", typed.pairs().size()),
                             typed.pairs().stream().map(TypedQuestion.Pair::left).toList()) : null,
-                    matching ? choices(question, answer) : null, typed.mediaId());
+                    matching ? choices(question, answer) : null, typed.mediaId(), practice);
         }).toList();
+    }
+
+    public AttemptDtos.Feedback feedback(AttemptAnswer answer) {
+        var legacyOptions = answer.getOptionId() == null ? List.<com.quizapp.backend.entity.Option>of()
+                : options.findById(answer.getOptionId()).stream().toList();
+        return feedback(answer, QuizViews.question(answer.getQuestion(), legacyOptions));
+    }
+
+    private static AttemptDtos.Feedback feedback(AttemptAnswer answer, QuizDtos.QuestionView question) {
+        boolean correct = question.typed() == null ? question.options().stream().anyMatch(option -> option.correct() && option.id().equals(answer.getOptionId()))
+                : TypedScoring.correct(question.typed(), question.answerScope(), answer.getProductAnswer());
+        return new AttemptDtos.Feedback(correct, question.explanation());
+    }
+
+    public static boolean practiceFeedback(Attempt attempt) {
+        return attempt.getAssignmentId() == null && QuizPolicy.of(attempt.getQuizVersion()).practiceFeedback();
     }
 
     public static List<AttemptDtos.Choice> choices(QuizDtos.QuestionView question, AttemptAnswer answer) {

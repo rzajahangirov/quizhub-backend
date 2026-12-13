@@ -17,7 +17,7 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-007 | DONE | Seven question types, server validation and scoring, backward-compatible guest option payload. |
 | V2-008 | DONE | Exact threshold, weighted score and grading isolation verified. |
 | V2-009 | PARTIAL | Policy storage, admission, student attempt limits and pool snapshot. Delayed review gate implemented. Boundary tests pending. |
-| V2-010 | PARTIAL | Practice mode and account resume. Typed autosave and persisted flags. Immediate practice feedback pending. |
+| V2-010 | PARTIAL | Practice mode and account resume. Typed autosave, flags, locked per-question practice feedback and reconnect verified. Text autosave is save-on-blur. |
 | V2-011 | PARTIAL | Period totals, categories, streak, goals and history. Weighted finalized attempt readings added. |
 | V2-012 | PARTIAL | Six global metrics, deterministic SQL sort, consent, period, minimum samples and own rank. Full tie/property matrix pending. |
 | V2-013 | DONE | Unique logical quiz credits, concurrent finalization, guest exclusion and moderation filtering. |
@@ -57,3 +57,7 @@ V12 stores live sessions, rounds, participant token hashes and immutable submiss
 ## B6 operations
 
 V13 adds local media storage, import previews, taxonomy, notifications, moderation and authoring jobs. Operations tests cover private media access, a referenced image deletion rejection, atomic CSV apply, PDF and XLSX decoding, advisory event dedupe, role isolation and the explicit HTTP 503 no-provider response. A deterministic provider covers successful and invalid output and validates DOCX extraction without network calls. Maven verify on Flyway V13 passed 44 tests with zero failures, errors or skips. See [product operations](PRODUCT_OPERATIONS.md) for endpoints and bounds.
+
+## B7 practice and integration contract
+
+The API reconciles typed review, persisted practice feedback, protected media, filtered exports, document preview and live polling in rc.2. PostgreSQL tests cover opt-in immediate practice feedback and idempotent answer locking, while public quiz leaderboards sort finalized attempts by normalized points. Maven verify passed 45 tests with zero failures, errors or skips.

@@ -10,7 +10,7 @@ public record QuizPolicy(Visibility visibility, Mode mode, Difficulty difficulty
                          String availableFrom, String availableUntil, Review reviewPolicy, Close closePolicy,
                          BigDecimal passingPercent, Integer attemptLimit, Integer poolSize,
                          boolean rankedEnabled, boolean integrityEnabled, boolean ratingsEnabled,
-                         List<String> tags, boolean passwordRequired) {
+                         List<String> tags, boolean passwordRequired, boolean practiceFeedback) {
     public QuizPolicy {
         tags = List.copyOf(tags);
     }
@@ -21,7 +21,7 @@ public record QuizPolicy(Visibility visibility, Mode mode, Difficulty difficulty
         }
         return new QuizPolicy(Visibility.UNLISTED, Mode.ASSESSMENT, Difficulty.MEDIUM, "AZ",
                 null, null, version.isShowAnswerReview() ? Review.IMMEDIATE : Review.NEVER, Close.SOFT,
-                null, null, null, false, false, false, List.of(), false);
+                null, null, null, false, false, false, List.of(), false, false);
     }
 
     public Instant opens() {

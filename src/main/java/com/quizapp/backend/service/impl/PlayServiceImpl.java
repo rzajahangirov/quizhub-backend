@@ -135,7 +135,7 @@ public class PlayServiceImpl implements PlayService {
         List<AttemptAnswer> snapshots = snapshot(attempt, source);
         answers.saveAll(snapshots);
         return new AttemptDtos.Started(attempt.getId(), token, now, attempt.getExpiresAt(),
-                AttemptViews.quiz(version, source.size()), attemptViews.questions(source, snapshots));
+                AttemptViews.quiz(version, source.size(), assignmentId != null), attemptViews.questions(source, snapshots, false));
     }
 
     private Attempt storeAttempt(QuizVersion version, String playerName, int total, Instant now, String hash,
