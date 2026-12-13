@@ -96,12 +96,14 @@ jobs:
       - name: Build image from the verified jar
         run: |
           epoch="$(git show -s --format=%ct HEAD)"
+          contract="$(git show HEAD:docs/api/product-expansion-v2.openapi.yaml | sha256sum | cut -d ' ' -f 1)"
           touch -d "@$epoch" target/quiz-app-backend-0.0.1-SNAPSHOT.jar
           docker build --provenance=false --file "$CI_CONTROLS/Dockerfile" --platform linux/amd64 --tag "$IMAGE" \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.created=$(git show -s --format=%cI HEAD)" \
+            --label "org.quizhub.openapi.sha256=$contract" \
             --label 'org.opencontainers.image.title=QuizHub Backend' .
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = '10001:10001'
           mkdir -p target/release
@@ -112,7 +114,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trivy"
           common=(--rm -v "$RUNNER_TEMP/trivy:/cache" -v "$PWD/target/release:/scan" "$scanner" --cache-dir /cache --quiet)
           docker run "${common[@]}" image --input /scan/image.tar --timeout 8m \
-            --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json
+            --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json
           docker run "${common[@]}" image --input /scan/image.tar --timeout 4m \
             --format cyclonedx --output /scan/sbom.cdx.json
           python3 "$CI_CONTROLS/scripts/ci/check_vulnerabilities.py" target/release/vulnerabilities.json
