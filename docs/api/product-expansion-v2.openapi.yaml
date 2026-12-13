@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "QuizHub product expansion",
-    "version": "2.0.0-rc.2",
+    "version": "2.0.0-rc.4",
     "description": "Additive v2 contract over /api/v1. Delivery status and verification evidence are documented in PRODUCT_EXPANSION_STATUS.md."
   },
   "servers": [
@@ -218,6 +218,24 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "classroomId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -607,6 +625,37 @@
             "in": "query",
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SHORT",
+                "MEDIUM",
+                "LONG",
+                "UNTIMED"
+              ]
+            }
+          },
+          {
+            "name": "questionType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SINGLE_CHOICE",
+                "MULTIPLE_CHOICE",
+                "TRUE_FALSE",
+                "SHORT_ANSWER",
+                "NUMERIC",
+                "MATCHING",
+                "ESSAY"
+              ]
             }
           }
         ],
@@ -2535,7 +2584,7 @@
       "post": {
         "summary": "Allowed bounded integrity event; if enabled",
         "x-role": "G / own S",
-        "x-contract-detail": "proposed",
+        "x-contract-detail": "specified",
         "security": [
           {
             "attemptBearer": []
@@ -2553,27 +2602,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful post",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": true
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
+          "204": {
+            "description": "Recorded, or ignored by the two-second per-type cooldown."
           },
           "default": {
             "$ref": "#/components/responses/Failure"
@@ -2601,7 +2631,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Only client-observable types are accepted. Requires integrity to be enabled on the published version and an open attempt (409 otherwise). At most 100 events per attempt; events never change scores or ranking."
       }
     },
     "/attempts/{id}/submit": {
@@ -6040,7 +6071,7 @@
       "get": {
         "summary": "Safe paged account summary",
         "x-role": "M",
-        "x-contract-detail": "proposed",
+        "x-contract-detail": "specified",
         "security": [
           {
             "accountBearer": []
@@ -6056,7 +6087,37 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "additionalProperties": true
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AdminAccount"
+                          }
+                        },
+                        "pageNumber": {
+                          "type": "integer"
+                        },
+                        "pageSize": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "pageNumber",
+                        "pageSize",
+                        "totalElements",
+                        "totalPages",
+                        "last"
+                      ]
                     },
                     "message": {
                       "type": "string"
@@ -6077,9 +6138,9 @@
     },
     "/admin/users/{id}/status": {
       "patch": {
-        "summary": "Controlled suspend/restore (if implemented)",
+        "summary": "Suspend or reactivate a student or teacher with a reason",
         "x-role": "M",
-        "x-contract-detail": "proposed",
+        "x-contract-detail": "specified",
         "security": [
           {
             "accountBearer": []
@@ -6098,7 +6159,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful patch",
+            "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
@@ -6106,10 +6167,35 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "additionalProperties": true
-                    },
-                    "message": {
-                      "type": "string"
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ACTIVE",
+                            "SUSPENDED"
+                          ]
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "TEACHER",
+                            "STUDENT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "status",
+                        "role"
+                      ]
                     }
                   },
                   "required": [
@@ -6122,7 +6208,36 @@
           "default": {
             "$ref": "#/components/responses/Failure"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ACTIVE",
+                      "SUSPENDED"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "status",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "description": "SUPER_ADMIN only. Admin accounts and unknown ids return 404, so an admin cannot suspend another admin or themselves. Suspension revokes all refresh sessions, bumps the account auth version so every issued access token stops working, and disables account-linked attempt, media and live capabilities. Restoring requires a new login; earlier tokens stay invalid. Requests that do not change the state are idempotent and not logged again. History, grades and ranked credits are preserved."
       }
     },
     "/admin/quizzes": {
@@ -6738,13 +6853,25 @@
                         "type": "object",
                         "properties": {
                           "type": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "VISIBILITY_HIDDEN",
+                              "FULLSCREEN_EXIT",
+                              "RECONNECT",
+                              "DUPLICATE_CONNECTION",
+                              "UNUSUAL_ANSWER_TIMING"
+                            ]
                           },
                           "occurredAt": {
                             "type": "string",
                             "format": "date-time"
                           }
-                        }
+                        },
+                        "required": [
+                          "type",
+                          "occurredAt"
+                        ],
+                        "description": "DUPLICATE_CONNECTION and UNUSUAL_ANSWER_TIMING are server-observed advisory signals. Timing is flagged when the five intervals between the six newest first answers are all under 400 ms."
                       }
                     },
                     "message": {
@@ -6827,6 +6954,1094 @@
             }
           }
         }
+      }
+    },
+    "/students/me/history-filters": {
+      "get": {
+        "summary": "Classrooms and assignments in own history",
+        "x-role": "S",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "classrooms": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/HistoryFilter"
+                          }
+                        },
+                        "assignments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "classroomId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "classroomId",
+                              "title"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "classrooms",
+                        "assignments"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/students/me/records": {
+      "get": {
+        "summary": "Best finalized result per quiz by normalized percentage",
+        "x-role": "S",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PersonalQuizRecord"
+                          }
+                        },
+                        "pageNumber": {
+                          "type": "integer"
+                        },
+                        "pageSize": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "pageNumber",
+                        "pageSize",
+                        "totalElements",
+                        "totalPages",
+                        "last"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/question-banks/{id}/questions/bulk-copy": {
+      "post": {
+        "summary": "Copy an atomic set of owned bank questions",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "copied": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "copied"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetBankId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "questionIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "targetBankId",
+                  "questionIds"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/question-banks/{id}/import/preview": {
+      "post": {
+        "summary": "Validate bounded CSV and store owned bank preview",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "importId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Null when any row is invalid; nothing can be applied."
+                        },
+                        "valid": {
+                          "type": "boolean"
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "row": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "errors": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "text",
+                              "errors"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "importId",
+                        "valid",
+                        "rows"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/question-banks/{id}/import": {
+      "post": {
+        "summary": "Apply a validated, unconsumed bank preview atomically",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "imported": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "imported"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "importId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "importId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assignments/{id}/grades/{studentId}": {
+      "get": {
+        "summary": "Grade and submission evidence for an owned assignment",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "studentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GradeDetail"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/assignments/{id}/my-result/details": {
+      "get": {
+        "summary": "Own grade and submission evidence",
+        "x-role": "S",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GradeDetail"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/classrooms/{id}/gradebook.xlsx": {
+      "get": {
+        "summary": "Export the owned classroom gradebook",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/classrooms/{id}/gradebook.pdf": {
+      "get": {
+        "summary": "Export the owned classroom gradebook",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/quizzes/{id}/option-distribution": {
+      "get": {
+        "summary": "Answer option selection counts per presented, finalized question",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASSESSMENT",
+                "PRACTICE"
+              ]
+            }
+          },
+          {
+            "name": "classroomId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "questionId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "position": {
+                            "type": "integer"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "presented": {
+                            "type": "integer"
+                          },
+                          "blank": {
+                            "type": "integer"
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "text": {
+                                  "type": "string"
+                                },
+                                "selected": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "text",
+                                "selected"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "questionId",
+                          "position",
+                          "text",
+                          "presented",
+                          "blank",
+                          "options"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/attempts/{id}/presence": {
+      "post": {
+        "summary": "Advisory, opt-in server-observed connection heartbeat",
+        "x-role": "G / own S",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "attemptBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connectionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "connectionId"
+                ]
+              }
+            }
+          }
+        },
+        "description": "Heartbeat with a random per-page UUID (not a device fingerprint). Overlapping heartbeats from different page ids may record DUPLICATE_CONNECTION (one per minute); reloads that replace a page id do not. At most four live page ids per attempt; heartbeats within five seconds of the previous one are ignored."
+      }
+    },
+    "/live/sessions/{id}/media/{assetId}": {
+      "get": {
+        "summary": "Read media displayed in the current live question",
+        "x-role": "L",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "liveBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image of the currently open round. WebP uploads are stored as PNG.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "description": "Requires this session's participant token and an open round whose question shows the asset; otherwise 404. Responses are no-store and nosniff."
+      }
+    },
+    "/live/sessions/{id}/invitations": {
+      "post": {
+        "summary": "Invite eligible members of an owned classroom to the host lobby",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "invited": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "invited"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "classroomId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "classroomId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/advice/analytics": {
+      "post": {
+        "summary": "Optional advice from aggregate owned statistics",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "advice": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "advice"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "quizId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "versionId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "quizId",
+                  "versionId"
+                ]
+              }
+            }
+          }
+        },
+        "description": "Advisory only and never changes grades. 503 AI_NOT_CONFIGURED without a configured provider, 502 AI_PROVIDER_FAILED on provider errors, 429 after six requests per teacher per minute. Only aggregate statistics of an owned quiz are sent."
+      }
+    },
+    "/ai/advice/grading": {
+      "post": {
+        "summary": "Optional advice on a confirmed anonymized excerpt for an owned submission",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "advice": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "advice"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "answerId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "excerpt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "privacyConfirmed": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "answerId",
+                  "excerpt",
+                  "privacyConfirmed"
+                ]
+              }
+            }
+          }
+        },
+        "description": "Advisory only and never changes grades. 503 AI_NOT_CONFIGURED without a configured provider, 502 AI_PROVIDER_FAILED on provider errors, 429 after six requests per teacher per minute. Only the teacher-supplied excerpt and the question's maximum points are sent; the stored answer is not. Excerpts containing an email address, URL or phone number are rejected."
       }
     }
   },
@@ -8752,6 +9967,17 @@
                 "type": "null"
               }
             ]
+          },
+          "joinCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Live PIN, present only on LIVE_INVITE while the invited session is still in its lobby."
           }
         },
         "required": [
@@ -8987,6 +10213,28 @@
           },
           "late": {
             "type": "boolean"
+          },
+          "earnedPoints": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present only for FINAL grades."
+          },
+          "maxPoints": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present only for FINAL grades."
           }
         },
         "required": [
@@ -9143,9 +10391,13 @@
             "type": "integer"
           },
           "averagePercent": {
-            "type": [
-              "number",
-              "null"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "bestPercent": {
@@ -9198,6 +10450,194 @@
             }
           }
         }
+      },
+      "HistoryFilter": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ]
+      },
+      "PersonalQuizRecord": {
+        "type": "object",
+        "properties": {
+          "quizId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "integer"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "quizId",
+          "attemptId",
+          "title",
+          "versionNumber",
+          "percent",
+          "finishedAt"
+        ]
+      },
+      "GradeDetail": {
+        "type": "object",
+        "properties": {
+          "grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "policy": {
+            "type": "string",
+            "enum": [
+              "BEST",
+              "LATEST"
+            ]
+          },
+          "submissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "gradingStatus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "PENDING",
+                        "FINALIZED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Null while the attempt is still in progress or was abandoned."
+                },
+                "percent": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "earnedPoints": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxPoints": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "finishedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "gradingStatus",
+                "percent",
+                "earnedPoints",
+                "maxPoints",
+                "finishedAt",
+                "selected"
+              ]
+            }
+          }
+        },
+        "required": [
+          "grade",
+          "policy",
+          "submissions"
+        ]
+      },
+      "AdminAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "description": "Public alias or display name; never an email."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "TEACHER",
+              "STUDENT",
+              "SUPER_ADMIN"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "status",
+          "role"
+        ]
       }
     },
     "responses": {

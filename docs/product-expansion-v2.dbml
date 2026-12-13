@@ -1,11 +1,23 @@
 Project QuizHubV2 {
   database_type: 'PostgreSQL'
-  Note: 'Relationship view of the Flyway V13 schema. Flyway SQL is authoritative for column defaults, partial indexes, checks, and composite keys.'
+  Note: 'Relationship view of the Flyway V16 schema. Flyway SQL is authoritative for column defaults, partial indexes, checks, and composite keys.'
 }
 
 Table users {
   id uuid [pk]
   role user_role
+  suspended boolean [note: 'V15: blocks login, refresh, JWT and account-linked capabilities']
+  auth_version bigint [note: 'V15: JWT claim must match; bumped on every status change']
+}
+
+Table account_moderation {
+  id uuid [pk]
+  user_id uuid [ref: > users.id]
+  admin_id uuid [ref: > users.id]
+  suspended boolean
+  reason varchar(500)
+  created_at timestamptz
+  Note: 'V15: append-only suspension and restore history'
 }
 
 Table quizzes {
@@ -57,6 +69,7 @@ Table attempt_answers {
   earned_points numeric(10,2)
   grade_revision integer
   grade_feedback text
+  first_answered_at timestamptz [note: 'V16: server-observed first save, advisory timing only']
 }
 
 Table student_profiles {
@@ -96,8 +109,19 @@ Table manual_grade_history {
 Table attempt_events {
   id uuid [pk]
   attempt_id uuid [ref: > attempts.id]
-  event_type varchar(30)
+  event_type varchar(30) [note: 'V16 adds DUPLICATE_CONNECTION and UNUSUAL_ANSWER_TIMING (server-observed)']
   occurred_at timestamptz
+}
+
+Table attempt_presence {
+  attempt_id uuid [ref: > attempts.id]
+  connection_id uuid [note: 'random per page load, not a device id']
+  last_seen timestamptz
+  indexes {
+    (attempt_id, connection_id) [pk]
+    last_seen
+  }
+  Note: 'V16: short-lived heartbeats, trimmed after 60 seconds'
 }
 
 Table question_banks {
@@ -266,7 +290,8 @@ Table media_assets {
 
 Table question_imports {
   id uuid [pk]
-  quiz_id uuid [ref: > quizzes.id]
+  quiz_id uuid [ref: > quizzes.id, note: 'V14: nullable; exactly one of quiz_id or bank_id']
+  bank_id uuid [ref: > question_banks.id, note: 'V14: bank import target']
   owner_id uuid [ref: > users.id]
   questions jsonb
   expires_at timestamptz
