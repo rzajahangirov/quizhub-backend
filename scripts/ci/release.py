@@ -122,6 +122,8 @@ def verify_image(image, commit):
     if labels.get("org.opencontainers.image.source") != SOURCE or labels.get("org.opencontainers.image.revision") != commit:
         raise ReleaseError("Image OCI source or revision label does not match the selected commit")
     validated(labels.get("org.quizhub.openapi.sha256"), r"[0-9a-f]{64}", "image OpenAPI SHA-256")
+    validated(labels.get("org.quizhub.migrations.sha256"), r"[0-9a-f]{64}", "image migration fingerprint")
+    validated(labels.get("org.quizhub.migrations.version"), r"[1-9][0-9]*", "image Flyway version")
     if image["Architecture"] != "amd64" or image["Os"] != "linux" or image["Config"]["User"] != "10001:10001":
         raise ReleaseError("Image platform or runtime user is invalid")
 
@@ -172,6 +174,8 @@ def publish():
     reference = IMAGE + "@" + digest
     manifest = {"repository": SOURCE, "commit": commit, "image": reference, "version": version or None,
                 "openapi_sha256": candidate["Config"]["Labels"]["org.quizhub.openapi.sha256"],
+                "migrations_sha256": candidate["Config"]["Labels"]["org.quizhub.migrations.sha256"],
+                "flyway_version": candidate["Config"]["Labels"]["org.quizhub.migrations.version"],
                 "run": os.environ["GITHUB_RUN_ID"], "target": os.environ["RELEASE_TARGET"], "platform": "linux/amd64"}
     Path("release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
     output(image=reference)
@@ -202,6 +206,8 @@ def promote():
         raise ReleaseError("Staging manifest does not match the approved production commit")
     image = validated(manifest["image"], re.escape(IMAGE) + "@" + DIGEST, "staged image")
     validated(manifest["openapi_sha256"], r"[0-9a-f]{64}", "staged OpenAPI SHA-256")
+    validated(manifest["migrations_sha256"], r"[0-9a-f]{64}", "staged migration fingerprint")
+    validated(manifest["flyway_version"], r"[1-9][0-9]*", "staged Flyway version")
     output(image=image)
     summary(f"Promoting the already verified staging artifact `{image}` from run {run_id}")
 
@@ -219,12 +225,13 @@ def ssm_arguments(environment, action, commit, image, current, generation):
     validated(action, r"deploy|rollback", "action")
     validated(commit, SHA, "commit")
     validated(image, re.escape(IMAGE) + "@" + DIGEST, "image reference")
+    digest = image.split("@", 1)[1]
     validated(current, r"none|" + DIGEST, "expected current digest")
     validated(generation, r"[0-9]{20}-[0-9]{20}", "generation")
     if (action == "deploy") != (current == "none"):
         raise ReleaseError("Expected-current is required for rollback only")
     return {key: [value] for key, value in {
-        "Environment": environment, "Operation": action, "Image": image, "Commit": commit,
+        "Environment": environment, "Operation": action, "Digest": digest, "Revision": commit,
         "ExpectedCurrentDigest": current, "Generation": generation
     }.items()}
 
@@ -294,18 +301,22 @@ def deploy():
     operation = "deploy" if action == "promote" else action
     params = ssm_arguments(environment, operation, commit, image, env["EXPECTED_CURRENT_DIGEST"], generation)
     instance = validated(env.get("SSM_INSTANCE_ID"), r"i-[0-9a-f]{17}", "instance ID")
-    document = validated(env.get("SSM_DOCUMENT_NAME"), r"QuizHub-[A-Za-z0-9_-]{1,80}", "SSM document name")
+    if environment == "production" and instance == "i-0e730e5906cee732c":
+        raise ReleaseError("The current staging instance cannot receive production deployment")
+    document = validated(env.get("SSM_DOCUMENT_NAME"), "QuizHubDeploy" + environment.title(), "SSM document name")
     doc_version = validated(env.get("SSM_DOCUMENT_VERSION"), r"[1-9][0-9]{0,5}", "SSM document version")
-    origin = https_origin(env["API_HTTPS_ORIGIN"])
+    configured_origin = env.get("API_HTTPS_ORIGIN", "")
+    origin = https_origin(configured_origin) if configured_origin or environment == "production" else None
     command = run("aws", "ssm", "send-command", "--instance-ids", instance, "--document-name", document,
-                  "--document-version", doc_version, "--parameters", json.dumps(params), "--timeout-seconds", "900",
+                  "--document-version", doc_version, "--parameters", json.dumps(params), "--timeout-seconds", "120",
                   "--comment", f"QuizHub {environment} {action} run {run_id}", "--query", "Command.CommandId",
                   "--output", "text").stdout.strip()
     validated(command, r"[a-f0-9-]{36}", "SSM command ID")
     summary(f"SSM command `{command}` uses `{image}`")
     wait_for_ssm(command, instance)
-    smoke(origin)
-    summary(f"**{environment} {action} verified** at `{origin}`")
+    if origin:
+        smoke(origin)
+    summary(f"**{environment} {action} verified** through SSM" + (f" and HTTPS at `{origin}`" if origin else " with host-side TLS smoke"))
 
 
 if __name__ == "__main__":

@@ -162,7 +162,7 @@ jobs:
       contents: read
       id-token: write
     environment:
-      name: ${{ needs.select.outputs.target }}
+      name: quizhub-${{ needs.select.outputs.target }}
     concurrency:
       group: quizhub-deploy-${{ needs.select.outputs.target }}
       cancel-in-progress: false
@@ -177,8 +177,13 @@ jobs:
           DOCUMENT: ${{ vars.SSM_DOCUMENT_NAME }}
           DOCUMENT_VERSION: ${{ vars.SSM_DOCUMENT_VERSION }}
           API_ORIGIN: ${{ vars.API_HTTPS_ORIGIN }}
+          RELEASE_TARGET: ${{ needs.select.outputs.target }}
         run: |
-          for variable in ROLE_ARN INSTANCE_ID DOCUMENT DOCUMENT_VERSION API_ORIGIN; do
+          if [[ "$RELEASE_TARGET" == production && -z "$API_ORIGIN" ]]; then
+            echo "::error::Production must have an approved HTTPS smoke origin"
+            exit 1
+          fi
+          for variable in ROLE_ARN INSTANCE_ID DOCUMENT DOCUMENT_VERSION; do
             if [[ -z "${!variable}" ]]; then
               echo "::error::Missing deployment environment setting $variable"
               exit 1

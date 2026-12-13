@@ -45,7 +45,8 @@ class ReleasePolicyTests(unittest.TestCase):
             {"jobs": [{"name": "Deploy to approved environment", "conclusion": "success"}]},
         ]
         manifest = {"repository": release.SOURCE, "commit": self.commit, "image": self.source,
-                    "run": "1234", "target": "staging", "platform": "linux/amd64", "openapi_sha256": "c" * 64}
+                    "run": "1234", "target": "staging", "platform": "linux/amd64", "openapi_sha256": "c" * 64,
+                    "migrations_sha256": "d" * 64, "flyway_version": "16"}
         path.return_value.read_bytes.return_value = json.dumps(manifest).encode()
         with patch.dict("os.environ", {"SOURCE_RUN_ID": "1234", "RELEASE_COMMIT": self.commit}):
             release.promote()
@@ -61,7 +62,8 @@ class ReleasePolicyTests(unittest.TestCase):
         parameters = release.ssm_arguments(
             "staging", "rollback", self.commit, self.source, "sha256:" + "d" * 64, self.generation
         )
-        self.assertEqual(parameters["Image"], [self.source])
+        self.assertEqual(parameters["Digest"], [self.digest])
+        self.assertEqual(parameters["Revision"], [self.commit])
         self.assertEqual(parameters["Operation"], ["rollback"])
 
     @patch("release.time.sleep")

@@ -69,7 +69,7 @@ jobs:
           git diff --check HEAD^ HEAD
           docker run --rm -v "$CI_CONTROLS:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
           DB_PASSWORD=ci-placeholder JWT_SECRET=ci-placeholder docker compose config --quiet
-          for script in "$CI_CONTROLS"/scripts/ci/*.sh; do bash -n "$script"; done
+          for script in "$CI_CONTROLS"/scripts/ci/*.sh "$CI_CONTROLS"/ops/cicd/*.sh; do bash -n "$script"; done
           python3 -m unittest discover -s "$CI_CONTROLS/scripts/ci" -p 'test_*.py'
       - name: Scan source and changed commits for secrets
         env:
@@ -97,6 +97,9 @@ jobs:
         run: |
           epoch="$(git show -s --format=%ct HEAD)"
           contract="$(git show HEAD:docs/api/product-expansion-v2.openapi.yaml | sha256sum | cut -d ' ' -f 1)"
+          migrations="$(bash "$CI_CONTROLS/ops/cicd/migration-fingerprint.sh" HEAD)"
+          version="$(git ls-tree --name-only HEAD:src/main/resources/db/migration | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1)"
+          [[ "$version" =~ ^[1-9][0-9]*$ ]]
           touch -d "@$epoch" target/quiz-app-backend-0.0.1-SNAPSHOT.jar
           docker build --provenance=false --file "$CI_CONTROLS/Dockerfile" --platform linux/amd64 --tag "$IMAGE" \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
@@ -104,6 +107,8 @@ jobs:
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.created=$(git show -s --format=%cI HEAD)" \
             --label "org.quizhub.openapi.sha256=$contract" \
+            --label "org.quizhub.migrations.sha256=$migrations" \
+            --label "org.quizhub.migrations.version=$version" \
             --label 'org.opencontainers.image.title=QuizHub Backend' .
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = '10001:10001'
           mkdir -p target/release
