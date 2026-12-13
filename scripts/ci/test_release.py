@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+import json
 
 import release
 
@@ -31,6 +32,24 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertFalse(release.allowed("push", "refs/heads/main", "production", "deploy", variables))
         self.assertTrue(release.allowed("workflow_dispatch", "refs/heads/main", "production", "deploy", variables))
         self.assertTrue(release.allowed("workflow_dispatch", "refs/heads/main", "production", "rollback", variables))
+
+    @patch("release.output")
+    @patch("release.Path")
+    @patch("release.github_api")
+    def test_production_promotion_requires_matching_successful_staging_receipt(self, api, path, output):
+        self.assertFalse(release.allowed("workflow_dispatch", "refs/heads/main", "staging", "promote", self.stage))
+        self.assertTrue(release.allowed("workflow_dispatch", "refs/heads/main", "production", "promote", self.production))
+        api.side_effect = [
+            {"path": ".github/workflows/backend-release.yml", "head_branch": "main",
+             "event": "workflow_dispatch", "conclusion": "success"},
+            {"jobs": [{"name": "Deploy to approved environment", "conclusion": "success"}]},
+        ]
+        manifest = {"repository": release.SOURCE, "commit": self.commit, "image": self.source,
+                    "run": "1234", "target": "staging", "platform": "linux/amd64", "openapi_sha256": "c" * 64}
+        path.return_value.read_bytes.return_value = json.dumps(manifest).encode()
+        with patch.dict("os.environ", {"SOURCE_RUN_ID": "1234", "RELEASE_COMMIT": self.commit}):
+            release.promote()
+        output.assert_called_once_with(image=self.source)
 
     def test_ssm_rejects_unapproved_image_and_unchecked_rollback(self):
         for image in (release.IMAGE + ":latest", "ghcr.io/wrong/image@" + self.digest,

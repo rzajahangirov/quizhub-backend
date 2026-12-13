@@ -61,7 +61,7 @@ def allowed(event, ref, environment, action, variables):
     if variables.get("QUIZHUB_ACTIVE_ENVIRONMENT") != environment:
         return False
     if environment == "staging":
-        return event == "workflow_dispatch" and variables.get("STAGING_DEPLOY_ENABLED") == "true"
+        return action in {"deploy", "rollback"} and event == "workflow_dispatch" and variables.get("STAGING_DEPLOY_ENABLED") == "true"
     if variables.get("PRODUCTION_DEPLOY_ENABLED") != "true":
         return False
     return event == "workflow_dispatch" or (
@@ -74,13 +74,20 @@ def select():
     ref = os.environ["GITHUB_REF"]
     environment = "production" if event == "push" else os.environ["RELEASE_TARGET"]
     action = "deploy" if event == "push" else os.environ["RELEASE_ACTION"]
-    validated(action, r"deploy|rollback", "action")
+    validated(action, r"deploy|promote|rollback", "action")
     if not allowed(event, ref, environment, action, os.environ):
         raise ReleaseError("Release target is disabled or the workflow ref is not approved")
     commit = validated(os.environ["GITHUB_SHA"] if event == "push" else os.getenv("RELEASE_COMMIT"), SHA, "commit")
     version = os.getenv("RELEASE_VERSION", "")
     if version:
         validated(version, r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", "version")
+    source_run = os.getenv("SOURCE_RUN_ID", "")
+    if action == "promote":
+        validated(source_run, r"[1-9][0-9]{0,19}", "successful staging run ID")
+        if version:
+            raise ReleaseError("Promotion reuses the staged image and does not assign new tags")
+    elif source_run:
+        raise ReleaseError("The source run is only accepted for promotion")
     digest = os.getenv("ROLLBACK_DIGEST", "")
     current = os.getenv("EXPECTED_CURRENT_DIGEST", "")
     if action == "rollback":
@@ -102,7 +109,7 @@ def select():
             run("git", "check-ref-format", "refs/heads/" + branch)
             run("git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/" + branch)
     output(commit=commit, target=environment, action=action, version=version, rollback_digest=digest,
-           expected_current=current or "none")
+           expected_current=current or "none", source_run=source_run)
     summary(f"Selected {environment} {action}, commit `{commit}`")
 
 
@@ -114,6 +121,7 @@ def verify_image(image, commit):
     labels = image["Config"]["Labels"] or {}
     if labels.get("org.opencontainers.image.source") != SOURCE or labels.get("org.opencontainers.image.revision") != commit:
         raise ReleaseError("Image OCI source or revision label does not match the selected commit")
+    validated(labels.get("org.quizhub.openapi.sha256"), r"[0-9a-f]{64}", "image OpenAPI SHA-256")
     if image["Architecture"] != "amd64" or image["Os"] != "linux" or image["Config"]["User"] != "10001:10001":
         raise ReleaseError("Image platform or runtime user is invalid")
 
@@ -163,7 +171,8 @@ def publish():
             raise ReleaseError("Version tag is already assigned to a different digest")
     reference = IMAGE + "@" + digest
     manifest = {"repository": SOURCE, "commit": commit, "image": reference, "version": version or None,
-                "run": os.environ["GITHUB_RUN_ID"], "platform": "linux/amd64"}
+                "openapi_sha256": candidate["Config"]["Labels"]["org.quizhub.openapi.sha256"],
+                "run": os.environ["GITHUB_RUN_ID"], "target": os.environ["RELEASE_TARGET"], "platform": "linux/amd64"}
     Path("release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
     output(image=reference)
     summary(f"Verified image `{reference}`")
@@ -175,6 +184,26 @@ def github_api(path):
                                                   "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response)
+
+
+def promote():
+    run_id = validated(os.environ["SOURCE_RUN_ID"], r"[1-9][0-9]{0,19}", "staging run ID")
+    commit = validated(os.environ["RELEASE_COMMIT"], SHA, "commit")
+    staged = github_api("/actions/runs/" + run_id)
+    if (staged["path"] != ".github/workflows/backend-release.yml" or staged["head_branch"] != "main"
+            or staged["event"] != "workflow_dispatch" or staged["conclusion"] != "success"):
+        raise ReleaseError("Promotion requires a successful main-controlled staging release")
+    jobs = github_api("/actions/runs/" + run_id + "/jobs")["jobs"]
+    if not any(job["name"] == "Deploy to approved environment" and job["conclusion"] == "success" for job in jobs):
+        raise ReleaseError("Source staging run has no successful deployment receipt")
+    manifest = json.loads(Path("staged-manifest/release-manifest.json").read_bytes())
+    if (manifest["run"] != run_id or manifest["target"] != "staging" or manifest["commit"] != commit
+            or manifest["repository"] != SOURCE or manifest["platform"] != "linux/amd64"):
+        raise ReleaseError("Staging manifest does not match the approved production commit")
+    image = validated(manifest["image"], re.escape(IMAGE) + "@" + DIGEST, "staged image")
+    validated(manifest["openapi_sha256"], r"[0-9a-f]{64}", "staged OpenAPI SHA-256")
+    output(image=image)
+    summary(f"Promoting the already verified staging artifact `{image}` from run {run_id}")
 
 
 def https_origin(value):
@@ -255,14 +284,15 @@ def deploy():
     if not allowed(env["GITHUB_EVENT_NAME"], env["GITHUB_REF"], environment, action, env):
         raise ReleaseError("Deployment gates closed")
     commit = validated(env["RELEASE_COMMIT"], SHA, "commit")
-    if environment == "production" and action == "deploy" and github_api("/git/ref/heads/main")["object"]["sha"] != commit:
+    if environment == "production" and action != "rollback" and github_api("/git/ref/heads/main")["object"]["sha"] != commit:
         raise ReleaseError("Release is stale: main has advanced")
     run_id = validated(env["GITHUB_RUN_ID"], r"[0-9]{1,20}", "workflow run ID")
     started = github_api("/actions/runs/" + run_id)["created_at"]
     epoch = int(dt.datetime.fromisoformat(started).timestamp())
     generation = f"{epoch:020}-{int(run_id):020}"
-    image = env["RELEASE_IMAGE"] if action == "deploy" else IMAGE + "@" + env["ROLLBACK_DIGEST"]
-    params = ssm_arguments(environment, action, commit, image, env["EXPECTED_CURRENT_DIGEST"], generation)
+    image = env["RELEASE_IMAGE"] if action != "rollback" else IMAGE + "@" + env["ROLLBACK_DIGEST"]
+    operation = "deploy" if action == "promote" else action
+    params = ssm_arguments(environment, operation, commit, image, env["EXPECTED_CURRENT_DIGEST"], generation)
     instance = validated(env.get("SSM_INSTANCE_ID"), r"i-[0-9a-f]{17}", "instance ID")
     document = validated(env.get("SSM_DOCUMENT_NAME"), r"QuizHub-[A-Za-z0-9_-]{1,80}", "SSM document name")
     doc_version = validated(env.get("SSM_DOCUMENT_VERSION"), r"[1-9][0-9]{0,5}", "SSM document version")
@@ -280,9 +310,9 @@ def deploy():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("select", "publish", "deploy"))
+    parser.add_argument("command", choices=("select", "publish", "promote", "deploy"))
     try:
-        {"select": select, "publish": publish, "deploy": deploy}[parser.parse_args().command]()
+        {"select": select, "publish": publish, "promote": promote, "deploy": deploy}[parser.parse_args().command]()
     except (ReleaseError, urllib.error.URLError, KeyError, OSError, ValueError) as error:
         if isinstance(error, ReleaseError):
             parser.exit(1, f"{error}\n")
