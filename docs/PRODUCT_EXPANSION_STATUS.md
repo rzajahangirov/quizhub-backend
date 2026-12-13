@@ -25,7 +25,10 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-015 | DONE | Invite rotation, approval, idempotent join, owner/student isolation and historical grades. |
 | V2-016 | DONE | Pinned version, recipient snapshot, optional late cutoff and concurrent admission tested. |
 | V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook, BEST/LATEST, excused and CSV available. Direct notification pending. |
-| V2-018–027 | NOT_STARTED | Live, operations, integrity, notifications, AI and moderation. |
+| V2-018 | DONE | Owner lobby, unique PIN, bounded join, roster privacy and credential reconnect. |
+| V2-019 | DONE | Round locking, persisted answer, duplicate retry, deadline and reveal gates. |
+| V2-020 | PARTIAL | Polling snapshots and persisted deterministic podium tested on PostgreSQL. Browser integration pending. |
+| V2-021–027 | NOT_STARTED | Advanced operations, integrity, notifications, AI and moderation. |
 | V2-028 | PARTIAL | Baseline Maven, frontend build, unit tests and legacy Chrome. Real v2 integration and migration upgrade pending. |
 | V2-029 | PARTIAL | Frontend handoff pushed. Backend feature delivery in progress. |
 
@@ -40,3 +43,7 @@ V10 persists score facts once per learner and logical quiz. Rankings use high-pr
 ## B4 classrooms and assignments
 
 V11 stores classrooms, enrolment, assignment recipient snapshots and assignment attempts. The recipient and assignment rows are locked during start, with a partial unique index for active attempts. Assignment results are excluded from public quiz standings and catalog activity. Maven verify passed 40 tests with zero failures, errors or skips. The classroom test covers two concurrent starts, final grade persistence after leaving and formula-safe CSV output.
+
+## B5 live sessions
+
+V12 stores live sessions, rounds, participant token hashes and immutable submissions. HTTP polling is the selected realtime transport. Teacher controls use the latest persisted sequence. The backend rejects stale commands, late answers and foreign credentials. Maven verify passed 41 tests with zero failures, errors or skips, including a two-participant PostgreSQL sequence and reconnect test.
