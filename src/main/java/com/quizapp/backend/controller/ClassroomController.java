@@ -23,6 +23,7 @@ import java.util.UUID;
 public class ClassroomController {
     private final Classrooms rooms;
     private final ClassAssignments assignments;
+    private final com.quizapp.backend.service.QuizReportFiles reportFiles;
 
     @GetMapping("/classrooms")
     public ResponseDto<?> rooms(Authentication actor, @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -128,6 +129,17 @@ public class ClassroomController {
         return ApiResponse.success(assignments.grade(id(actor), id));
     }
 
+    @GetMapping("/assignments/{id}/my-result/details")
+    public ResponseDto<ClassAssignments.GradeDetail> myGradeDetails(Authentication actor, @PathVariable UUID id) {
+        return ApiResponse.success(assignments.gradeDetails(id(actor), false, id, id(actor)));
+    }
+
+    @GetMapping("/assignments/{id}/grades/{studentId}")
+    public ResponseDto<ClassAssignments.GradeDetail> gradeDetails(Authentication actor, @PathVariable UUID id,
+            @PathVariable UUID studentId) {
+        return ApiResponse.success(assignments.gradeDetails(id(actor), true, id, studentId));
+    }
+
     @GetMapping({"/assignments/{id}/results", "/assignments/{id}/recipients"})
     public ResponseDto<?> results(Authentication actor, @PathVariable UUID id, @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
@@ -157,6 +169,24 @@ public class ClassroomController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=quizhub-gradebook.csv")
                 .body(assignments.csv(id(actor), id));
+    }
+
+    @GetMapping("/classrooms/{id}/gradebook.xlsx")
+    public ResponseEntity<byte[]> xlsx(Authentication actor, @PathVariable UUID id) throws java.io.IOException {
+        return download("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                reportFiles.gradebookSpreadsheet(id(actor), id));
+    }
+
+    @GetMapping("/classrooms/{id}/gradebook.pdf")
+    public ResponseEntity<byte[]> pdf(Authentication actor, @PathVariable UUID id) throws java.io.IOException {
+        return download("pdf", "application/pdf", reportFiles.gradebookPdf(id(actor), id));
+    }
+
+    private static ResponseEntity<byte[]> download(String format, String mediaType, byte[] data) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(mediaType))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=quizhub-gradebook." + format)
+                .body(data);
     }
 
     private ResponseDto<?> state(Authentication actor, UUID id, ClassAssignments.Status status) {

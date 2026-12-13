@@ -6,6 +6,7 @@ import com.quizapp.backend.payloads.ApiError;
 import com.quizapp.backend.payloads.ApiResponse;
 import com.quizapp.backend.payloads.ResponseDto;
 import com.quizapp.backend.service.AiAuthoring;
+import com.quizapp.backend.service.AiAdvice;
 import com.quizapp.backend.service.AiDocumentText;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -28,6 +29,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AiAuthoringController {
     private final AiAuthoring ai;
+    private final AiAdvice advice;
 
     @GetMapping("/capabilities")
     public ResponseDto<AiAuthoring.Capabilities> capabilities() {
@@ -64,10 +66,25 @@ public class AiAuthoringController {
         return ApiResponse.success(ai.cancel(id(owner), id));
     }
 
+    @PostMapping("/advice/analytics")
+    public ResponseDto<AiAdvice.Result> analytics(Principal owner, @Valid @RequestBody AiAdvice.AnalyticsRequest input) {
+        return ApiResponse.success(advice.analytics(id(owner), input));
+    }
+
+    @PostMapping("/advice/grading")
+    public ResponseDto<AiAdvice.Result> grading(Principal owner, @Valid @RequestBody AiAdvice.GradingRequest input) {
+        return ApiResponse.success(advice.grading(id(owner), input));
+    }
+
+    @ExceptionHandler(AiAdvice.ProviderFailure.class)
+    public ResponseEntity<ApiError> providerFailed() {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiError.of("AI_PROVIDER_FAILED", "AI advice is temporarily unavailable"));
+    }
+
     @ExceptionHandler(AiAuthoring.Unavailable.class)
     public ResponseEntity<ApiError> unavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .body(ApiError.of("AI_NOT_CONFIGURED", "AI authoring is not configured"));
+                .body(ApiError.of("AI_NOT_CONFIGURED", "AI is not configured"));
     }
 
     private static UUID id(Principal user) {

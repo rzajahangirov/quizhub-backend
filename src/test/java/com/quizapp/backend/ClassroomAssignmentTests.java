@@ -30,6 +30,8 @@ class ClassroomAssignmentTests extends PostgresTestSupport {
     @Autowired QuestionService questions;
     @Autowired AttemptService attempts;
     @Autowired JdbcClient jdbc;
+    @Autowired LearnerService learning;
+    @Autowired QuizReportFiles files;
 
     @Test
     void assignmentSnapshotsRecipientsAndLocksConcurrentAdmission() throws Exception {
@@ -82,6 +84,26 @@ class ClassroomAssignmentTests extends PostgresTestSupport {
         assertThat(grade.percent()).isEqualByComparingTo("100");
         assertThat(assignments.gradebook(teacher, room.id(), 0, 20).students().getContent()).hasSize(2);
         assertThat(assignments.csv(teacher, room.id())).contains("Worksheet", "FINAL");
+        var details = assignments.gradeDetails(teacher, true, assignment.id(), student);
+        assertThat(details.grade()).isEqualTo(grade);
+        assertThat(details.submissions()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(started.attemptId());
+            assertThat(item.selected()).isTrue();
+        });
+        assertThat(assignments.gradeDetails(student, false, assignment.id(), student)).isEqualTo(details);
+        assertThatThrownBy(() -> assignments.gradeDetails(outsider, false, assignment.id(), outsider))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(learning.history(student, null, null, room.id(), assignment.id(), 0, 20).getContent()).hasSize(1);
+        assertThat(learning.history(outsider, null, null, room.id(), assignment.id(), 0, 20).getContent()).isEmpty();
+        assertThat(learning.historyFilters(student).assignments()).singleElement()
+                .extracting(com.quizapp.backend.dtos.product.LearnerDtos.HistoryAssignment::id).isEqualTo(assignment.id());
+        assertThat(learning.historyFilters(outsider).assignments()).isEmpty();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(files.gradebookSpreadsheet(teacher, room.id())));
+             var pdf = org.apache.pdfbox.Loader.loadPDF(files.gradebookPdf(teacher, room.id()))) {
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(3).getNumericCellValue()).isEqualTo(100.0);
+            assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf)).contains("FINAL: 1", "100.00%");
+        }
+        assertThatThrownBy(() -> files.gradebookSpreadsheet(outsider, room.id())).isInstanceOf(ResourceNotFoundException.class);
         rooms.leave(student, room.id());
         assertThat(assignments.grade(student, assignment.id()).state()).isEqualTo(ClassAssignments.GradeState.FINAL);
         assertThatThrownBy(() -> assignments.start(student, assignment.id())).isInstanceOf(ResourceNotFoundException.class);

@@ -41,7 +41,9 @@ public class AiAuthoring {
     public static final class Unavailable extends RuntimeException {}
 
     public Capabilities capabilities() {
-        return new Capabilities(provider.configured(), provider.configured() ? List.of("TOPIC", "DOCUMENT") : List.of());
+        if (!provider.configured()) return new Capabilities(false, List.of());
+        return new Capabilities(true, provider.supportsAdvice()
+                ? List.of("TOPIC", "DOCUMENT", "ANALYTICS_ADVICE", "GRADING_ADVICE") : List.of("TOPIC", "DOCUMENT"));
     }
 
     public Job document(UUID owner, Request input, MultipartFile file) {

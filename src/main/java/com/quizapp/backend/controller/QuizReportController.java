@@ -24,6 +24,12 @@ public class QuizReportController {
         return ApiResponse.success(data.summary(UUID.fromString(teacher.getName()), id, filter));
     }
 
+    @GetMapping("/option-distribution")
+    public ResponseDto<java.util.List<QuizReportData.OptionDistribution>> options(Principal teacher, @PathVariable UUID id,
+            @ModelAttribute QuizReportData.Filter filter) {
+        return ApiResponse.success(data.optionDistribution(UUID.fromString(teacher.getName()), id, filter));
+    }
+
     @GetMapping("/results.xlsx")
     public ResponseEntity<byte[]> xlsx(Principal teacher, @PathVariable UUID id, @ModelAttribute QuizReportData.Filter filter) throws IOException {
         return attachment(id, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

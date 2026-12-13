@@ -2,6 +2,7 @@ package com.quizapp.backend.security;
 
 import com.quizapp.backend.payloads.ApiError;
 import com.quizapp.backend.repository.AttemptRepository;
+import com.quizapp.backend.repository.TeacherRepository;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,7 +32,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, ObjectMapper json,
-                                            AttemptRepository attempts, OpaqueTokens tokens, Clock clock)
+                                            AttemptRepository attempts, TeacherRepository accounts, OpaqueTokens tokens, Clock clock)
             throws Exception {
         return http
                 .cors(Customizer.withDefaults())
@@ -55,11 +56,11 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/notifications", "/api/v1/notifications/**").hasAnyRole("TEACHER", "STUDENT", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/classrooms/join", "/api/v1/classrooms/*/leave", "/api/v1/assignments/*/start").hasRole("STUDENT")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/assignments/*/my-result").hasRole("STUDENT")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/assignments/*/my-result", "/api/v1/assignments/*/my-result/details").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.GET, "/api/v1/classrooms", "/api/v1/classrooms/*", "/api/v1/classrooms/*/assignments", "/api/v1/assignments/*")
                                 .hasAnyRole("TEACHER", "STUDENT")
                         .requestMatchers("/api/v1/classrooms", "/api/v1/classrooms/**", "/api/v1/assignments/**").hasRole("TEACHER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/live/join/*", "/api/v1/live/sessions/*/participant", "/api/v1/live/sessions/*/participant/result").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/live/join/*", "/api/v1/live/sessions/*/participant", "/api/v1/live/sessions/*/participant/result", "/api/v1/live/sessions/*/media/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/live/join/*", "/api/v1/live/sessions/*/rounds/*/answer").permitAll()
                         .requestMatchers("/api/v1/live/sessions", "/api/v1/live/sessions/**").hasRole("TEACHER")
                         .requestMatchers("/api/v1/question-banks/**", "/api/v1/teacher/**", "/api/v1/ai/**").hasRole("TEACHER")
@@ -79,7 +80,7 @@ public class SecurityConfig {
                             json.writeValue(response.getOutputStream(),
                                     ApiError.of("FORBIDDEN", "Access denied"));
                         }))
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthFilter(jwtService, accounts), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new GuestAttemptFilter(attempts, tokens, clock), JwtAuthFilter.class)
                 .build();
     }

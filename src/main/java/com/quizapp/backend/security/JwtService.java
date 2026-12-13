@@ -43,9 +43,13 @@ public class JwtService {
     }
 
     public String issue(UUID accountId, UserRole role) {
+        return issue(accountId, role, 0);
+    }
+
+    public String issue(UUID accountId, UserRole role, long authVersion) {
         Instant now = clock.instant();
         return Jwts.builder().issuer(ISSUER).audience().add(AUDIENCE).and()
-                .subject(accountId.toString()).claim("role", role.name()).issuedAt(Date.from(now))
+                .subject(accountId.toString()).claim("role", role.name()).claim("authVersion", authVersion).issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(lifetime)))
                 .signWith(key, Jwts.SIG.HS256).compact();
     }
@@ -69,10 +73,12 @@ public class JwtService {
         }
         String role = claims.get("role", String.class);
         // Tokens issued before the v2 cutover belong exclusively to teachers.
-        return new Identity(UUID.fromString(claims.getSubject()), role == null ? UserRole.TEACHER : UserRole.valueOf(role));
+        Long authVersion = claims.get("authVersion", Long.class);
+        return new Identity(UUID.fromString(claims.getSubject()), role == null ? UserRole.TEACHER : UserRole.valueOf(role),
+                authVersion == null ? 0 : authVersion);
     }
 
-    public record Identity(UUID id, UserRole role) {}
+    public record Identity(UUID id, UserRole role, long authVersion) {}
 
     public long lifetimeSeconds() {
         return lifetime.toSeconds();

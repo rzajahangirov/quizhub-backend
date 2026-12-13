@@ -32,7 +32,10 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     long countByStudentIdAndQuizVersionQuizIdAndPlayModeAndAssignmentIdIsNull(UUID studentId, UUID quizId, com.quizapp.backend.dtos.product.QuizPolicy.Mode mode);
 
-    @Query("select a.id from Attempt a where a.accessTokenHash = :hash and a.accessExpiresAt > :now")
+    @Query("""
+            select a.id from Attempt a where a.accessTokenHash = :hash and a.accessExpiresAt > :now
+            and (a.studentId is null or exists(select u.id from Teacher u where u.id = a.studentId and u.suspended = false))
+            """)
     Optional<UUID> findActiveIdentity(String hash, Instant now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import tools.jackson.databind.ObjectMapper;
+import com.quizapp.backend.dtos.product.TypedQuestion;
 import java.util.UUID;
 
 @Service
@@ -38,6 +40,7 @@ public class QuizReportData {
     private final QuizDraftAccess access;
     private final QuizVersionRepository versions;
     private final JdbcClient jdbc;
+    private final ObjectMapper json;
 
     public record Filter(UUID versionId, QuizPolicy.Mode mode, UUID classroomId, UUID assignmentId, Instant from, Instant to) {}
     public record Day(String date, long completed, BigDecimal averagePercent) {}
@@ -45,6 +48,9 @@ public class QuizReportData {
                           long guests, BigDecimal averagePercent, BigDecimal bestPercent, BigDecimal medianPercent,
                           BigDecimal meanDurationSeconds, BigDecimal medianDurationSeconds, long passes, long passEligible,
                           long presented, long correct, long partial, long blank, List<Day> trend) {}
+    public record OptionCount(UUID id, String text, long selected) {}
+    public record OptionDistribution(UUID questionId, int position, String text, long presented, long blank,
+                                     List<OptionCount> options) {}
     public record Row(UUID id, String alias, String status, String mode, BigDecimal points, int maxPoints, BigDecimal percent,
                       Integer duration, Instant started, Instant completed) {}
 
@@ -80,6 +86,58 @@ public class QuizReportData {
                 totals.learners(), totals.guests(), totals.averagePercent(), totals.bestPercent(), totals.medianPercent(),
                 totals.meanDurationSeconds(), totals.medianDurationSeconds(), totals.passes(), totals.passEligible(), answers[0],
                 answers[1], answers[2], answers[3], trend);
+    }
+
+    public List<OptionDistribution> optionDistribution(UUID teacher, UUID quiz, Filter filter) {
+        UUID version = select(teacher, quiz, filter);
+        return scoped(CTE + """
+                , answers as materialized (
+                    select x.* from selected s join attempt_answers x on x.attempt_id = s.id where s.pct is not null
+                ), totals as (
+                    select question_id, count(*) presented, count(*) filter(where answered_at is null) blank
+                    from answers group by question_id
+                ), choices as (
+                    select x.question_id, choice.id, count(*) selected
+                    from answers x cross join lateral jsonb_array_elements_text(
+                        case
+                            when x.option_id is not null then jsonb_build_array(x.option_id)
+                            when x.product_answer->>'optionId' is not null then jsonb_build_array(x.product_answer->>'optionId')
+                            when jsonb_typeof(x.product_answer->'optionIds') = 'array' then x.product_answer->'optionIds'
+                            else '[]'::jsonb
+                        end
+                    ) choice(id) group by x.question_id, choice.id
+                ), counted as (
+                    select question_id, jsonb_object_agg(id, selected) counts from choices group by question_id
+                )
+                select q.id, q.position, q.text, q.product_question, q.answer_scope,
+                    coalesce(t.presented, 0) presented, coalesce(t.blank, 0) blank, coalesce(c.counts, '{}') counts,
+                    coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'text', o.text) order by o.position)
+                              from options o where o.question_id = q.id), '[]') legacy_options
+                from questions q left join totals t on t.question_id = q.id left join counted c on c.question_id = q.id
+                where q.quiz_version_id = :version order by q.position
+                """, version, filter).query((rs, index) -> {
+            UUID questionId = rs.getObject("id", UUID.class);
+            var counts = json.readTree(rs.getString("counts"));
+            var choices = new java.util.ArrayList<OptionCount>();
+            String product = rs.getString("product_question");
+            if (product == null) {
+                for (var option : json.readTree(rs.getString("legacy_options"))) {
+                    String id = option.path("id").asString();
+                    choices.add(new OptionCount(UUID.fromString(id), option.path("text").asString(), counts.path(id).asLong()));
+                }
+            } else {
+                var question = json.readValue(product, TypedQuestion.class);
+                if (question.options() != null) {
+                    var ids = TypedScoring.optionIds(question, rs.getObject("answer_scope", UUID.class));
+                    for (int i = 0; i < ids.size(); i++) {
+                        var id = ids.get(i);
+                        choices.add(new OptionCount(id, question.options().get(i).text(), counts.path(id.toString()).asLong()));
+                    }
+                }
+            }
+            return new OptionDistribution(questionId, rs.getInt("position"), rs.getString("text"),
+                    rs.getLong("presented"), rs.getLong("blank"), List.copyOf(choices));
+        }).list();
     }
 
     public List<Row> rows(UUID teacher, UUID quiz, Filter filter) {

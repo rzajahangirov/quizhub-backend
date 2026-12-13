@@ -2,6 +2,8 @@ package com.quizapp.backend.service.impl;
 
 import com.quizapp.backend.dtos.attempt.AttemptDtos;
 import com.quizapp.backend.dtos.product.LearnerDtos;
+import com.quizapp.backend.dtos.product.QuizPolicy;
+import com.quizapp.backend.service.IntegrityEvents;
 import com.quizapp.backend.dtos.product.TypedQuestion;
 import com.quizapp.backend.entity.AttemptAnswer;
 import com.quizapp.backend.service.TypedScoring;
@@ -35,6 +37,7 @@ public class AttemptServiceImpl implements AttemptService {
     private final AttemptAnswerRepository answers;
     private final AttemptViews views;
     private final AttemptFinalizer finalizer;
+    private final IntegrityEvents integrity;
     private final Clock clock;
     private final OpaqueTokens tokens;
 
@@ -70,6 +73,7 @@ public class AttemptServiceImpl implements AttemptService {
         var answer = answers.findByAttemptIdAndQuestionId(attemptId, questionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attempt question not found"));
         boolean feedback = AttemptViews.practiceFeedback(attempt);
+        boolean firstAnswer = answer.getAnsweredAt() == null;
         if (answer.isTypedQuestion()) {
             var value = TypedScoring.validateAnswer(answer.getQuestion().getTyped(), answer.getQuestion().getAnswerScope(), input);
             if (!value.equals(answer.getProductAnswer())) {
@@ -90,7 +94,11 @@ public class AttemptServiceImpl implements AttemptService {
                 answer.setAnsweredAt(now);
             }
         }
-        return new AttemptDtos.Saved(true, answers.countAnswered(attemptId), attempt.getTotalQuestions(),
+        boolean observe = firstAnswer && answer.getAnsweredAt() != null && QuizPolicy.of(attempt.getQuizVersion()).integrityEnabled();
+        if (observe) answer.setFirstAnsweredAt(now);
+        var answeredCount = answers.countAnswered(attemptId);
+        if (observe) integrity.observeTiming(attemptId, now);
+        return new AttemptDtos.Saved(true, answeredCount, attempt.getTotalQuestions(),
                 feedback ? views.feedback(answer) : null);
     }
 

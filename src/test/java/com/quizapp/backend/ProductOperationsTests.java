@@ -43,6 +43,8 @@ class ProductOperationsTests extends PostgresTestSupport {
     @Autowired QuizVersionService versions;
     @Autowired QuestionService questions;
     @Autowired QuestionCsvImport imports;
+    @Autowired QuestionBanks banks;
+    @Autowired com.quizapp.backend.security.RateLimits limits;
     @Autowired MediaAssets media;
     @Autowired IntegrityEvents signals;
     @Autowired PlayService play;
@@ -91,13 +93,19 @@ class ProductOperationsTests extends PostgresTestSupport {
         var id = started.attemptId();
         assertThatThrownBy(() -> media.get(outsider, null, upload.id())).isInstanceOf(ResourceNotFoundException.class);
         assertThat(media.get(null, started.attemptToken(), upload.id()).type()).isEqualTo("image/png");
-        var event = new IntegrityEvents.Input(IntegrityEvents.Type.VISIBILITY_HIDDEN);
+        var event = new IntegrityEvents.Input(IntegrityEvents.ClientType.VISIBILITY_HIDDEN);
         signals.record(id, id, event);
         signals.record(id, id, event);
         assertThat(signals.timeline(owner, quiz.id(), id)).hasSize(1);
         attempts.submit(id, id);
         var filter = new QuizReportData.Filter(published.versionId(), QuizPolicy.Mode.ASSESSMENT, null, null, null, null);
         assertThat(analytics.summary(owner, quiz.id(), filter).blank()).isEqualTo(3);
+        assertThat(analytics.optionDistribution(owner, quiz.id(), filter)).hasSize(3)
+                .allSatisfy(row -> {
+                    assertThat(row.presented()).isEqualTo(1);
+                    assertThat(row.blank()).isEqualTo(1);
+                });
+        assertThatThrownBy(() -> analytics.optionDistribution(outsider, quiz.id(), filter)).isInstanceOf(ResourceNotFoundException.class);
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(files.spreadsheet(owner, quiz.id(), filter)))) {
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(1).getStringCellValue()).isEqualTo("=FORMULA");
         }
@@ -106,6 +114,29 @@ class ProductOperationsTests extends PostgresTestSupport {
         }
         assertThat(analytics.summary(owner, quiz.id(), new QuizReportData.Filter(published.versionId(),
                 QuizPolicy.Mode.PRACTICE, null, null, Instant.now().minusSeconds(60), null)).completed()).isZero();
+    }
+
+    @Test
+    void bankImportAndCopyAreOwnedAtomicAndSingleUse() {
+        UUID owner = account("Owner", UserRole.TEACHER);
+        UUID other = account("Other", UserRole.TEACHER);
+        var source = banks.create(owner, new QuestionBanks.Input("Source", null, null));
+        var target = banks.create(owner, new QuestionBanks.Input("Target", null, null));
+        var preview = imports.previewBank(owner, source.id(), csv(QuestionCsvImport.TEMPLATE));
+        assertThat(preview.valid()).isTrue();
+        var apply = new QuestionCsvImport.BankApply(preview.importId());
+        assertThatThrownBy(() -> imports.applyBank(other, source.id(), apply)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> imports.applyBank(owner, target.id(), apply)).isInstanceOf(ResourceNotFoundException.class);
+        assertThat(imports.applyBank(owner, source.id(), apply).imported()).isEqualTo(2);
+        assertThatThrownBy(() -> imports.applyBank(owner, source.id(), apply)).isInstanceOf(ResourceNotFoundException.class);
+        var originals = banks.items(owner, source.id(), "", "", 0, 20).getContent();
+        var ids = originals.stream().map(QuestionBanks.Item::id).toList();
+        assertThatThrownBy(() -> banks.bulkCopy(owner, source.id(), new QuestionBanks.BulkCopy(target.id(), List.of(ids.getFirst(), UUID.randomUUID()))))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(banks.items(owner, target.id(), "", "", 0, 20).getContent()).isEmpty();
+        assertThat(banks.bulkCopy(owner, source.id(), new QuestionBanks.BulkCopy(target.id(), ids)).copied()).isEqualTo(2);
+        assertThat(banks.items(owner, target.id(), "", "", 0, 20).getContent())
+                .extracting(QuestionBanks.Item::id).doesNotContainAnyElementsOf(ids);
     }
 
     @Test

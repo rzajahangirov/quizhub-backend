@@ -49,6 +49,12 @@ class LearnerProductTests extends PostgresTestSupport {
         mvc.perform(get(API + "/discover/quizzes").param("q", "fixture"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
                 .andExpect(jsonPath("$.data.content[0].code").value(published.code()));
+        mvc.perform(get(API + "/discover/quizzes").param("q", "Public fixture")
+                        .param("duration", "UNTIMED").param("questionType", "SINGLE_CHOICE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get(API + "/discover/quizzes").param("q", "Public fixture")
+                        .param("duration", "SHORT").param("questionType", "ESSAY"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
         mvc.perform(get(API + "/discover/quizzes/" + unlisted.id())).andExpect(status().isNotFound());
         mvc.perform(get(API + "/quizzes").header("Authorization", learner)).andExpect(status().isForbidden());
         mvc.perform(get(STUDENT + "/profile").header("Authorization", learner)).andExpect(status().isOk())
@@ -81,6 +87,11 @@ class LearnerProductTests extends PostgresTestSupport {
         assertThat(learners.dashboard(jwt.identity(learner.substring(7)).id()).progress().completed()).isEqualTo(1);
         mvc.perform(get(STUDENT + "/dashboard").header("Authorization", learner)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.progress.completed").value(1));
+        mvc.perform(get(STUDENT + "/records").header("Authorization", learner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].attemptId").value(id))
+                .andExpect(jsonPath("$.data.content[0].versionNumber").value(1));
+        mvc.perform(get(STUDENT + "/records").header("Authorization", other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
         mvc.perform(get(STUDENT + "/attempts/" + id + "/result").header("Authorization", other)).andExpect(status().isNotFound());
         mvc.perform(post(startPath).header("Authorization", learner)).andExpect(status().isConflict());
         mvc.perform(put(API + "/discover/quizzes/" + published.id() + "/rating").header("Authorization", learner)

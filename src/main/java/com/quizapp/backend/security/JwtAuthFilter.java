@@ -1,5 +1,6 @@
 package com.quizapp.backend.security;
 
+import com.quizapp.backend.repository.TeacherRepository;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -17,6 +18,7 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final TeacherRepository accounts;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -25,9 +27,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
             try {
                 var actor = jwtService.identity(header.substring(7));
-                var auth = UsernamePasswordAuthenticationToken.authenticated(
-                        actor.id().toString(), null, AuthorityUtils.createAuthorityList("ROLE_" + actor.role().name()));
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                if (accounts.existsByIdAndSuspendedFalseAndAuthVersionAndRole(actor.id(), actor.authVersion(), actor.role())) {
+                    var auth = UsernamePasswordAuthenticationToken.authenticated(
+                            actor.id().toString(), null, AuthorityUtils.createAuthorityList("ROLE_" + actor.role().name()));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
             } catch (JwtException | IllegalArgumentException e) {
                 SecurityContextHolder.clearContext();
             }

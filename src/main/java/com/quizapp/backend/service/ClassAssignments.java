@@ -53,6 +53,10 @@ public class ClassAssignments {
     }
     public record Grade(UUID assignmentId, GradeState state, BigDecimal percent, int attempts, boolean late,
                         BigDecimal earnedPoints, Integer maxPoints) {}
+    public record Submission(UUID id, String status, String gradingStatus, BigDecimal percent, BigDecimal earnedPoints,
+                             Integer maxPoints, Instant finishedAt, boolean selected) {}
+    public record GradeDetail(Grade grade, Policy policy, List<Submission> submissions) {}
+    public record ExportRow(String alias, String title, Grade grade) {}
     public record Recipient(@NotNull UUID studentId, Boolean excused) {}
     public record Result(UUID studentId, String alias, Grade grade) {}
     public record Column(UUID id, String title) {}
@@ -170,6 +174,49 @@ public class ClassAssignments {
                 .param("assignment", id).param("student", student).query(this::grade).optional().orElseThrow(ClassAssignments::missing);
     }
 
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public GradeDetail gradeDetails(UUID actor, boolean teacher, UUID id, UUID student) {
+        if (teacher) get(actor, true, id);
+        var evidence = jdbc.sql(GRADE_SQL + " where r.assignment_id = :assignment and r.student_id = :student")
+                .param("assignment", id).param("student", student)
+                .query((rs, index) -> new GradeDetail(grade(rs, index), Policy.valueOf(rs.getString("grade_policy")), List.of()))
+                .optional().orElseThrow(ClassAssignments::missing);
+        var rows = jdbc.sql("""
+                select id, status::text, grading_status, finished_at, earned_points, max_points,
+                       round(100.0 * earned_points / max_points, 2) pct,
+                       first_value(id) over (
+                           order by (status = 'ABANDONED'),
+                               case when :policy = 'BEST' then earned_points / max_points end desc nulls last,
+                               coalesce(finished_at, started_at) desc, id
+                       ) as picked
+                from attempts where assignment_id = :assignment and student_id = :student
+                order by coalesce(finished_at, started_at) desc, id
+                """).param("assignment", id).param("student", student).param("policy", evidence.policy().name())
+                .query((rs, index) -> {
+                    UUID attemptId = rs.getObject("id", UUID.class);
+                    String status = rs.getString("status");
+                    String grading = rs.getString("grading_status");
+                    boolean finalized = "FINALIZED".equals(grading);
+                    return new Submission(attemptId, status, grading, finalized ? rs.getBigDecimal("pct") : null,
+                            finalized ? rs.getBigDecimal("earned_points") : null, rs.getObject("max_points", Integer.class),
+                            instant(rs, "finished_at"), !status.equals("ABANDONED") && evidence.grade().state() != GradeState.EXCUSED
+                            && attemptId.equals(rs.getObject("picked", UUID.class)));
+                }).list();
+        return new GradeDetail(evidence.grade(), evidence.policy(), rows);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExportRow> exportRows(UUID owner, UUID room) {
+        rooms.owned(owner, room, false);
+        var rows = jdbc.sql(GRADE_SQL + """
+                where a.classroom_id = :room and a.status <> 'DRAFT'
+                order by lower(p.alias), p.user_id, lower(a.title), a.id limit 5001
+                """).param("room", room)
+                .query((rs, index) -> new ExportRow(rs.getString("alias"), rs.getString("assignment_title"), grade(rs, index))).list();
+        if (rows.size() > 5000) throw new BusinessRuleException("Classroom export is limited to 5,000 grade rows");
+        return rows;
+    }
+
     @Transactional(readOnly = true)
     public Gradebook gradebook(UUID owner, UUID room, int page, int size) {
         rooms.owned(owner, room, false);
@@ -254,7 +301,7 @@ public class ClassAssignments {
     }
 
     private static final String GRADE_SQL = """
-            select r.assignment_id, r.student_id, p.alias, r.excused, a.due_at, marks.n, picked.status, picked.grading_status, picked.finished_at,
+            select r.assignment_id, r.student_id, p.alias, r.excused, a.due_at, a.title assignment_title, a.grade_policy, marks.n, picked.status, picked.grading_status, picked.finished_at,
                 picked.earned_points, picked.max_points, round(100.0 * picked.earned_points / picked.max_points,2) pct
             from assignment_recipients r join assignments a on a.id = r.assignment_id
             join student_profiles p on p.user_id = r.student_id

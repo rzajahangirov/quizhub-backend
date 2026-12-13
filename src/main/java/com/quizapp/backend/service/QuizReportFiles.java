@@ -21,6 +21,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class QuizReportFiles {
     private final QuizReportData data;
+    private final ClassAssignments classrooms;
 
     public byte[] spreadsheet(UUID owner, UUID quiz, QuizReportData.Filter filter) throws IOException {
         var rows = data.rows(owner, quiz, filter);
@@ -80,6 +81,68 @@ public class QuizReportFiles {
                     text.showText(line);
                     text.newLine();
                 }
+                text.endText();
+            }
+            document.save(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    public byte[] gradebookSpreadsheet(UUID owner, UUID room) throws IOException {
+        var grades = classrooms.exportRows(owner, room);
+        try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
+            var sheet = book.createSheet("Gradebook");
+            var header = sheet.createRow(0);
+            var labels = List.of("Student alias", "Assignment", "State", "Percent", "Attempts", "Late");
+            for (int col = 0; col < labels.size(); col++) {
+                header.createCell(col, CellType.STRING).setCellValue(labels.get(col));
+                sheet.setColumnWidth(col, col < 2 ? 9000 : 4200);
+            }
+            sheet.createFreezePane(0, 1);
+            int index = 1;
+            for (var item : grades) {
+                var row = sheet.createRow(index++);
+                var grade = item.grade();
+                row.createCell(0, CellType.STRING).setCellValue(item.alias());
+                row.createCell(1, CellType.STRING).setCellValue(item.title());
+                row.createCell(2, CellType.STRING).setCellValue(grade.state().name());
+                if (grade.percent() != null) row.createCell(3).setCellValue(grade.percent().doubleValue());
+                row.createCell(4).setCellValue(grade.attempts());
+                row.createCell(5).setCellValue(grade.late());
+            }
+            book.write(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    public byte[] gradebookPdf(UUID owner, UUID room) throws IOException {
+        var grades = classrooms.exportRows(owner, room);
+        var counts = grades.stream().collect(java.util.stream.Collectors.groupingBy(
+                item -> item.grade().state(), java.util.stream.Collectors.counting()));
+        long late = grades.stream().filter(item -> item.grade().late()).count();
+        var mean = grades.stream().map(item -> item.grade().percent()).filter(java.util.Objects::nonNull)
+                .mapToDouble(BigDecimal::doubleValue).average();
+        try (var document = new PDDocument(); var bytes = new ByteArrayOutputStream()) {
+            var page = new PDPage();
+            document.addPage(page);
+            try (var text = new PDPageContentStream(document, page)) {
+                text.beginText();
+                text.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 18);
+                text.setLeading(23);
+                text.newLineAtOffset(50, 725);
+                text.showText("QuizHub Classroom Gradebook");
+                text.newLine();
+                text.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 11);
+                text.showText("Classroom: " + room);
+                text.newLine();
+                for (var state : ClassAssignments.GradeState.values()) {
+                    text.showText(state.name() + ": " + counts.getOrDefault(state, 0L));
+                    text.newLine();
+                }
+                text.showText("Late: " + late);
+                text.newLine();
+                text.showText("Mean finalized score: " + (mean.isPresent()
+                        ? String.format(java.util.Locale.ROOT, "%.2f%%", mean.getAsDouble()) : "Unavailable"));
                 text.endText();
             }
             document.save(bytes);

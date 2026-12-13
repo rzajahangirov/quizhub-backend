@@ -24,6 +24,8 @@ public class ProductModeration {
 
     public enum ReportReason { INAPPROPRIATE, MISLEADING, OTHER }
     public enum Visibility { VISIBLE, HIDDEN }
+    public enum AccountStatus { ACTIVE, SUSPENDED }
+    public record AccountAction(@NotNull AccountStatus status, @NotBlank @Size(max = 500) String reason) {}
     public enum Resolution { RESOLVED, DISMISSED }
     public enum Collection { QUIZZES, USERS, REPORTS }
 
@@ -71,7 +73,7 @@ public class ProductModeration {
                     where q.status = 'PUBLISHED' and v.product_settings->>'visibility' = 'PUBLIC'
                     """;
             case USERS -> """
-                    select u.id, coalesce(p.alias, u.name) as label, 'ACTIVE' as status, u.role::text as role
+                    select u.id, coalesce(p.alias, u.name) as label, case when u.suspended then 'SUSPENDED' else 'ACTIVE' end status, u.role::text as role
                     from users u left join student_profiles p on p.user_id = u.id
                     """;
             case REPORTS -> """
@@ -104,6 +106,29 @@ public class ProductModeration {
                 insert into quiz_moderation (quiz_id, admin_id, hidden, reason) values (:id,:admin,:hidden,:reason) returning id
                 """).param("id", id).param("admin", admin).param("hidden", hidden).param("reason", input.reason().strip()).query(UUID.class).single();
         notifications.add(before.owner(), Notifications.Type.QUIZ_MODERATION_NOTICE, id, action.toString());
+    }
+
+    public Entry accountStatus(UUID admin, UUID id, AccountAction input) {
+        var before = jdbc.sql("""
+                select u.id, coalesce(p.alias, u.name), u.suspended, u.role::text
+                from users u left join student_profiles p on p.user_id = u.id
+                where u.id = :id and u.role <> 'SUPER_ADMIN' for update of u
+                """).param("id", id).query((rs, row) -> new Entry(rs.getObject(1, UUID.class), rs.getString(2),
+                (rs.getBoolean(3) ? AccountStatus.SUSPENDED : AccountStatus.ACTIVE).name(), rs.getString(4)))
+                .optional().orElseThrow(() -> new ResourceNotFoundException("Manageable account not found"));
+        boolean suspended = input.status() == AccountStatus.SUSPENDED;
+        if (!before.status().equals(input.status().name())) {
+            jdbc.sql("update users set suspended = :suspended, auth_version = auth_version + 1, updated_at = now() where id = :id")
+                    .param("id", id).param("suspended", suspended).update();
+            if (suspended) {
+                jdbc.sql("update refresh_tokens set revoked_at = now() where user_id = :id and revoked_at is null")
+                        .param("id", id).update();
+            }
+            jdbc.sql("""
+                    insert into account_moderation (user_id, admin_id, suspended, reason) values (:id, :admin, :value, :reason)
+                    """).param("id", id).param("admin", admin).param("value", suspended).param("reason", input.reason().strip()).update();
+        }
+        return new Entry(id, before.label(), input.status().name(), before.role());
     }
 
     public void resolve(UUID admin, UUID id, Resolve input) {

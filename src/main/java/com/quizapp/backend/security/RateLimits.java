@@ -48,7 +48,8 @@ public class RateLimits {
     public enum Policy {
         LOGIN(5, Duration.ofMinutes(15)),
         START(30, Duration.ofMinutes(1)),
-        SAVE(120, Duration.ofMinutes(1));
+        SAVE(120, Duration.ofMinutes(1)),
+        AI_ADVICE(6, Duration.ofMinutes(1));
 
         private final int capacity;
         private final Duration duration;

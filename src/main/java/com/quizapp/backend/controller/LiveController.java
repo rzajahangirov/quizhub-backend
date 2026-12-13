@@ -77,6 +77,21 @@ public class LiveController {
         return snapshot(live.participant(id, bearer(header), request.getRequestURI().endsWith("/result")));
     }
 
+    @PostMapping("/sessions/{id}/invitations")
+    public ResponseDto<LiveSessions.Invited> invite(Authentication host, @PathVariable UUID id,
+            @Valid @RequestBody LiveSessions.Invite input) {
+        return ApiResponse.success(live.invite(id(host), id, input));
+    }
+
+    @GetMapping("/sessions/{id}/media/{assetId}")
+    public ResponseEntity<byte[]> media(@PathVariable UUID id, @PathVariable UUID assetId,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String header) {
+        var media = live.media(id, bearer(header), assetId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(org.springframework.http.MediaType.parseMediaType(media.type())).body(media.bytes());
+    }
+
     @PostMapping("/sessions/{id}/{action:start|next|finish|cancel}")
     public ResponseEntity<ResponseDto<LiveSessions.Snapshot>> command(Authentication host, @PathVariable UUID id,
             @PathVariable String action, @Valid @RequestBody LiveSessions.Command input) {

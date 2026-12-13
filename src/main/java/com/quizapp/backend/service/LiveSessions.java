@@ -44,6 +44,8 @@ public class LiveSessions {
     private final ObjectMapper json;
     private final OpaqueTokens tokens;
     private final Clock clock;
+    private final Notifications notifications;
+    private final Classrooms classrooms;
     private final SecureRandom random = new SecureRandom();
 
     public enum State { LOBBY, QUESTION_OPEN, QUESTION_CLOSED, ROUND_REVEALED, FINISHED, CANCELLED }
@@ -52,6 +54,8 @@ public class LiveSessions {
                          @Min(1) @Max(100) Integer maxParticipants, Boolean reviewEnabled) {}
     public record Join(@NotBlank @Size(min = 2, max = 100) String displayName) {}
     public record Command(@NotNull @Min(0) Long sequence) {}
+    public record Invite(@NotNull UUID classroomId) {}
+    public record Invited(int invited) {}
     public record Preview(String title, State state) {}
     public record Joined(UUID sessionId, UUID participantId, String participantToken) {}
     public record Person(UUID id, String displayName) {}
@@ -152,6 +156,24 @@ public class LiveSessions {
             throw new ConflictException("The live session has no official result");
         }
         return snapshot(session, false, participant);
+    }
+
+    public Invited invite(UUID host, UUID id, Invite input) {
+        var session = settle(hostSession(host, id));
+        if (session.state() != State.LOBBY) throw new ConflictException("Live invitations require an open lobby");
+        Classrooms.requireActive(classrooms.owned(host, input.classroomId(), true));
+        return new Invited(notifications.inviteLive(id, input.classroomId()));
+    }
+
+    public MediaAssets.Content media(UUID id, String token, UUID asset) {
+        identity(id, token);
+        var session = settle(load(id));
+        if (session.state() != State.QUESTION_OPEN) throw missing();
+        return jdbc.sql("""
+                select m.content_type, m.content from questions q join media_assets m on m.id = q.media_id
+                where q.quiz_version_id = :version and q.id = :question and m.id = :asset
+                """).param("version", session.version()).param("question", round(session).questionId()).param("asset", asset)
+                .query((rs, index) -> new MediaAssets.Content(rs.getString(1), rs.getBytes(2))).optional().orElseThrow(LiveSessions::missing);
     }
 
     public Snapshot command(UUID host, UUID id, Action action, UUID roundId, long sequence) {
@@ -278,7 +300,7 @@ public class LiveSessions {
         var options = typed == null ? q.options().stream().map(o -> new AttemptDtos.Choice(o.id(), o.text())).toList()
                 : typed.options() == null ? List.<AttemptDtos.Choice>of() : typedOptions(q);
         return new AttemptDtos.Question(q.id(), q.text(), q.position(), options, null, typed == null ? null : typed.type(),
-                typed == null ? 1 : typed.points(), typed == null ? null : typed.unit(), null, false, null, null, null, null);
+                typed == null ? 1 : typed.points(), typed == null ? null : typed.unit(), null, false, null, null, typed == null ? null : typed.mediaId(), null);
     }
 
     private static List<AttemptDtos.Choice> typedOptions(QuizDtos.QuestionView content) {
@@ -368,7 +390,10 @@ public class LiveSessions {
         if (!tokens.hasValidFormat(token)) {
             throw new InvalidCredentialsException("Live participant credential required");
         }
-        return jdbc.sql("select id from live_participants where session_id = :id and token_hash = :hash")
+        return jdbc.sql("""
+                select p.id from live_participants p where p.session_id = :id and p.token_hash = :hash
+                and (p.student_id is null or exists (select from users u where u.id = p.student_id and not u.suspended))
+                """)
                 .param("id", id).param("hash", tokens.hash(token)).query(UUID.class).optional()
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid live participant credential"));
     }

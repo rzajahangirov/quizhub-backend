@@ -32,7 +32,8 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     @Transactional
     public Issued issue(Teacher teacher) {
         Instant now = timestamp();
-        return create(teacher, UUID.randomUUID(), now, now.plus(LIFETIME));
+        var current = teachers.lockById(teacher.getId()).filter(account -> !account.isSuspended()).orElseThrow(RefreshTokenServiceImpl::invalidSession);
+        return create(current, UUID.randomUUID(), now, now.plus(LIFETIME));
     }
 
     @Override
@@ -44,7 +45,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
             tokens.revokeFamily(previous.getFamilyId(), now);
             throw invalidSession();
         }
-        if (!now.isBefore(previous.getExpiresAt())) {
+        if (previous.getUser().isSuspended() || !now.isBefore(previous.getExpiresAt())) {
             throw invalidSession();
         }
 

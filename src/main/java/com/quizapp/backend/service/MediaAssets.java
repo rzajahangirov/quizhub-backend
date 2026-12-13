@@ -54,6 +54,7 @@ public class MediaAssets {
                 select m.content_type, m.content from media_assets m where m.id = :id and (m.owner_id = :owner or exists (
                     select from attempt_answers x join attempts a on a.id = x.attempt_id join questions q on q.id = x.question_id
                     where q.media_id = m.id and (a.access_token_hash = :hash and a.access_expires_at > now() or a.student_id = :owner)
+                    and (a.student_id is null or exists(select from users u where u.id = a.student_id and not u.suspended))
                 ))
                 """).param("id", id).param("owner", owner, java.sql.Types.OTHER).param("hash", hash)
                 .query((rs, i) -> new Content(rs.getString(1), rs.getBytes(2))).optional().orElseThrow(MediaAssets::missing);
@@ -82,7 +83,7 @@ public class MediaAssets {
             var reader = readers.next();
             try {
                 String type = reader.getFormatName().toLowerCase(Locale.ROOT);
-                if (!type.equals("png") && !type.equals("jpeg")) {
+                if (!type.equals("png") && !type.equals("jpeg") && !type.equals("webp")) {
                     throw invalid();
                 }
                 reader.setInput(input, true, true);
@@ -92,10 +93,11 @@ public class MediaAssets {
                     throw invalid();
                 }
                 var output = new ByteArrayOutputStream();
-                if (!ImageIO.write(reader.read(0), type, output) || output.size() > MAX_BYTES) {
+                String storedType = type.equals("webp") ? "png" : type;
+                if (!ImageIO.write(reader.read(0), storedType, output) || output.size() > MAX_BYTES) {
                     throw invalid();
                 }
-                return new Content("image/" + type, output.toByteArray());
+                return new Content("image/" + storedType, output.toByteArray());
             } finally {
                 reader.dispose();
             }
@@ -109,6 +111,6 @@ public class MediaAssets {
     }
 
     private static BusinessRuleException invalid() {
-        return new BusinessRuleException("Upload a valid PNG or JPEG image up to 5 MB and 12 megapixels");
+        return new BusinessRuleException("Upload a valid PNG, JPEG or WebP image up to 5 MB and 12 megapixels");
     }
 }

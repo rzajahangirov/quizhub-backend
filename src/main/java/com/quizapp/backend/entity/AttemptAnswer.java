@@ -96,6 +96,9 @@ public class AttemptAnswer {
     @Column(name = "answered_at")
     private Instant answeredAt;
 
+    @Column(name = "first_answered_at")
+    private Instant firstAnsweredAt;
+
     @Column(name = "typed_question", nullable = false)
     private boolean typedQuestion;
 

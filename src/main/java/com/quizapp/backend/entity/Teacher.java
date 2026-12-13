@@ -38,6 +38,12 @@ public class Teacher extends TimestampedEntity {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    @Column(nullable = false)
+    private boolean suspended;
+
+    @Column(name = "auth_version", nullable = false)
+    private long authVersion;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @ColumnDefault("'TEACHER'")

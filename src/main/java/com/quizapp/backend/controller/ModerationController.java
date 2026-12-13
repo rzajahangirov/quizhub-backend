@@ -43,6 +43,12 @@ public class ModerationController {
         return ApiResponse.success(null);
     }
 
+    @PatchMapping("/admin/users/{id}/status")
+    public ResponseDto<ProductModeration.Entry> accountStatus(Principal admin, @PathVariable UUID id,
+            @Valid @RequestBody ProductModeration.AccountAction input) {
+        return ApiResponse.success(moderation.accountStatus(UUID.fromString(admin.getName()), id, input));
+    }
+
     @PatchMapping("/admin/reports/{id}")
     public ResponseDto<Void> resolve(Principal admin, @PathVariable UUID id, @Valid @RequestBody ProductModeration.Resolve input) {
         moderation.resolve(UUID.fromString(admin.getName()), id, input);

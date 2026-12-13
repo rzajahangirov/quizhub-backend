@@ -85,7 +85,7 @@ public class AuthServiceImpl implements AuthService {
         }
         Teacher teacher = teachers.findByEmail(normalizeEmail(request.email())).orElse(null);
         String hash = teacher == null ? missingAccountHash : teacher.getPasswordHash();
-        if (!passwords.matches(request.password(), hash) || teacher == null) {
+        if (!passwords.matches(request.password(), hash) || teacher == null || teacher.isSuspended()) {
             throw new InvalidCredentialsException("Invalid credentials");
         }
         return session(refreshTokens.issue(teacher));
@@ -110,7 +110,7 @@ public class AuthServiceImpl implements AuthService {
 
     private Session session(RefreshTokenService.Issued issued) {
         Teacher teacher = issued.teacher();
-        var response = new AuthResponseDto(jwt.issue(teacher.getId(), teacher.getRole()), "Bearer", jwt.lifetimeSeconds(), user(teacher));
+        var response = new AuthResponseDto(jwt.issue(teacher.getId(), teacher.getRole(), teacher.getAuthVersion()), "Bearer", jwt.lifetimeSeconds(), user(teacher));
         return new Session(response, issued.token(), issued.expiresAt());
     }
 
