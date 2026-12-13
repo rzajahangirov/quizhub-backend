@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Publish and deploy a verified QuizHub image without SSH or runtime secrets."""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+IMAGE = "ghcr.io/rzajahangirov/quizhub-backend"
+SOURCE = "https://github.com/rzajahangirov/quizhub-backend"
+SHA = r"[0-9a-f]{40}"
+DIGEST = r"sha256:[0-9a-f]{64}"
+V2_BASE = "326ffa4533bf8fa4ebef6cfef4a59bcc91476ade"
+READY_STATUSES = {"Pending", "InProgress", "Delayed"}
+
+
+class ReleaseError(Exception):
+    pass
+
+
+def validated(value, rule, field):
+    if not re.fullmatch(rule, value or ""):
+        raise ReleaseError(f"Missing or invalid {field}")
+    return value
+
+
+def run(*args, allow_error=False):
+    result = subprocess.run(args, text=True, capture_output=True, check=False)
+    if result.returncode and not allow_error:
+        raise ReleaseError(f"{args[0]} {args[1]} failed (exit {result.returncode})")
+    return result
+
+
+def output(**values):
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as stream:
+            for name, value in values.items():
+                print(f"{name}={value}", file=stream)
+
+
+def summary(message):
+    print(message)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as stream:
+            print(message, file=stream)
+
+
+def allowed(event, ref, environment, action, variables):
+    if ref != "refs/heads/main" or environment not in {"staging", "production", "publish"}:
+        return False
+    if variables.get("QUIZHUB_RELEASE_ENABLED") != "true":
+        return False
+    if environment == "publish":
+        return event == "workflow_dispatch" and action == "deploy"
+    if variables.get("QUIZHUB_ACTIVE_ENVIRONMENT") != environment:
+        return False
+    if environment == "staging":
+        return event == "workflow_dispatch" and variables.get("STAGING_DEPLOY_ENABLED") == "true"
+    if variables.get("PRODUCTION_DEPLOY_ENABLED") != "true":
+        return False
+    return event == "workflow_dispatch" or (
+        event == "push" and action == "deploy" and variables.get("PRODUCTION_AUTO_DEPLOY_ENABLED") == "true"
+    )
+
+
+def select():
+    event = os.environ["GITHUB_EVENT_NAME"]
+    ref = os.environ["GITHUB_REF"]
+    environment = "production" if event == "push" else os.environ["RELEASE_TARGET"]
+    action = "deploy" if event == "push" else os.environ["RELEASE_ACTION"]
+    validated(action, r"deploy|rollback", "action")
+    if not allowed(event, ref, environment, action, os.environ):
+        raise ReleaseError("Release target is disabled or the workflow ref is not approved")
+    commit = validated(os.environ["GITHUB_SHA"] if event == "push" else os.getenv("RELEASE_COMMIT"), SHA, "commit")
+    version = os.getenv("RELEASE_VERSION", "")
+    if version:
+        validated(version, r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", "version")
+    digest = os.getenv("ROLLBACK_DIGEST", "")
+    current = os.getenv("EXPECTED_CURRENT_DIGEST", "")
+    if action == "rollback":
+        validated(digest, DIGEST, "rollback digest")
+        validated(current, DIGEST, "expected current digest")
+        if version or digest == current:
+            raise ReleaseError("Rollback requires a different known-good digest and no new version")
+    else:
+        if digest or current:
+            raise ReleaseError("Rollback inputs are only accepted for rollback")
+        run("git", "merge-base", "--is-ancestor", V2_BASE, commit)
+        if environment == "production":
+            main = run("git", "rev-parse", "refs/remotes/origin/main").stdout.strip()
+            if commit != main:
+                raise ReleaseError("A production release must target the current main HEAD")
+        else:
+            branch = validated(os.getenv("STAGING_APPROVED_BRANCH") or "feature/product-expansion-v2",
+                               r"[A-Za-z0-9][A-Za-z0-9/_.-]{0,100}", "approved branch")
+            run("git", "check-ref-format", "refs/heads/" + branch)
+            run("git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/" + branch)
+    output(commit=commit, target=environment, action=action, version=version, rollback_digest=digest,
+           expected_current=current or "none")
+    summary(f"Selected {environment} {action}, commit `{commit}`")
+
+
+def inspect_image(reference):
+    return json.loads(run("docker", "image", "inspect", reference).stdout)[0]
+
+
+def verify_image(image, commit):
+    labels = image["Config"]["Labels"] or {}
+    if labels.get("org.opencontainers.image.source") != SOURCE or labels.get("org.opencontainers.image.revision") != commit:
+        raise ReleaseError("Image OCI source or revision label does not match the selected commit")
+    if image["Architecture"] != "amd64" or image["Os"] != "linux" or image["Config"]["User"] != "10001:10001":
+        raise ReleaseError("Image platform or runtime user is invalid")
+
+
+def lookup(tag):
+    pulled = run("docker", "pull", tag, allow_error=True)
+    if pulled.returncode:
+        missing = pulled.stderr.lower()
+        if "manifest unknown" in missing or re.search(r"manifest for .* not found", missing):
+            return None
+        raise ReleaseError("Registry lookup failed. Check package access and registry availability.")
+    image = inspect_image(tag)
+    references = [ref for ref in image.get("RepoDigests", []) if ref.startswith(IMAGE + "@")]
+    if len(references) != 1:
+        raise ReleaseError("Registry did not supply a unique manifest digest")
+    digest = validated(references[0].split("@")[1], DIGEST, "published digest")
+    return image, digest
+
+
+def publish():
+    commit = validated(os.environ["RELEASE_COMMIT"], SHA, "commit")
+    version = os.getenv("RELEASE_VERSION", "")
+    local = "quizhub-backend:verified"
+    candidate = inspect_image(local)
+    verify_image(candidate, commit)
+    target = f"{IMAGE}:sha-{commit}"
+    remote = lookup(target)
+    if remote is None:
+        run("docker", "tag", local, target)
+        run("docker", "push", target)
+        remote = lookup(target)
+    if not remote:
+        raise ReleaseError("Published image could not be resolved")
+    verify_image(remote[0], commit)
+    if remote[0]["Id"] != candidate["Id"]:
+        raise ReleaseError("Existing SHA tag differs from the verified candidate and cannot be overwritten")
+    digest = remote[1]
+    if version:
+        validated(version, r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", "version")
+        named = f"{IMAGE}:{version}"
+        existing = lookup(named)
+        if existing is None:
+            run("docker", "tag", local, named)
+            run("docker", "push", named)
+            existing = lookup(named)
+        if not existing or existing[1] != digest:
+            raise ReleaseError("Version tag is already assigned to a different digest")
+    reference = IMAGE + "@" + digest
+    manifest = {"repository": SOURCE, "commit": commit, "image": reference, "version": version or None,
+                "run": os.environ["GITHUB_RUN_ID"], "platform": "linux/amd64"}
+    Path("release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
+    output(image=reference)
+    summary(f"Verified image `{reference}`")
+
+
+def github_api(path):
+    url = SOURCE.replace("https://github.com/", "https://api.github.com/repos/") + path
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                                                  "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.load(response)
+
+
+def https_origin(value):
+    parsed = urllib.parse.urlsplit(value)
+    if (parsed.scheme != "https" or not parsed.hostname or not re.fullmatch(r"[a-zA-Z0-9.-]+", parsed.hostname)
+            or parsed.netloc != parsed.hostname or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+        raise ReleaseError("Expected a plain HTTPS origin without port, credentials or path")
+    return f"https://{parsed.hostname}"
+
+
+def ssm_arguments(environment, action, commit, image, current, generation):
+    validated(environment, r"staging|production", "environment")
+    validated(action, r"deploy|rollback", "action")
+    validated(commit, SHA, "commit")
+    validated(image, re.escape(IMAGE) + "@" + DIGEST, "image reference")
+    validated(current, r"none|" + DIGEST, "expected current digest")
+    validated(generation, r"[0-9]{20}-[0-9]{20}", "generation")
+    if (action == "deploy") != (current == "none"):
+        raise ReleaseError("Expected-current is required for rollback only")
+    return {key: [value] for key, value in {
+        "Environment": environment, "Operation": action, "Image": image, "Commit": commit,
+        "ExpectedCurrentDigest": current, "Generation": generation
+    }.items()}
+
+
+def wait_for_ssm(command, instance):
+    for _ in range(90):
+        result = run("aws", "ssm", "get-command-invocation", "--command-id", command, "--instance-id", instance,
+                     "--query", "{status:Status,code:ResponseCode}", "--output", "json", allow_error=True)
+        if result.returncode and "InvocationDoesNotExist" not in result.stderr:
+            raise ReleaseError(f"Could not read deployment command {command}; inspect it before retrying")
+        if not result.returncode:
+            invocation = json.loads(result.stdout)
+            status = invocation["status"]
+            if status == "Success" and invocation["code"] == 0:
+                return
+            if status not in READY_STATUSES:
+                raise ReleaseError(f"SSM {command}: {status}, exit {invocation['code']}; inspect server history")
+        time.sleep(10)
+    raise ReleaseError(f"SSM {command} monitoring timed out; check completion on the server before retrying")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def smoke(origin):
+    opener = urllib.request.build_opener(NoRedirect())
+
+    def probe(path, expected):
+        try:
+            with opener.open(origin + path, timeout=10) as reply:
+                if reply.status == expected:
+                    return json.loads(reply.read(256 * 1024))
+        except urllib.error.HTTPError as error:
+            if error.code == expected:
+                return json.loads(error.read(8192))
+        return {}
+
+    for attempt in range(3):
+        try:
+            public = probe("/api/v1/discover/categories", 200)
+            protected = probe("/api/v1/quizzes", 401)
+            if isinstance(public.get("data"), list) and protected.get("code") == "UNAUTHENTICATED":
+                return
+        except (OSError, ValueError):
+            pass
+        if attempt != 2:
+            time.sleep(5)
+    raise ReleaseError("HTTPS smoke check failed on the public v1 API or protected endpoint")
+
+
+def deploy():
+    env = os.environ
+    environment = env["RELEASE_TARGET"]
+    action = env["RELEASE_ACTION"]
+    if not allowed(env["GITHUB_EVENT_NAME"], env["GITHUB_REF"], environment, action, env):
+        raise ReleaseError("Deployment gates closed")
+    commit = validated(env["RELEASE_COMMIT"], SHA, "commit")
+    if environment == "production" and action == "deploy" and github_api("/git/ref/heads/main")["object"]["sha"] != commit:
+        raise ReleaseError("Release is stale: main has advanced")
+    run_id = validated(env["GITHUB_RUN_ID"], r"[0-9]{1,20}", "workflow run ID")
+    started = github_api("/actions/runs/" + run_id)["created_at"]
+    epoch = int(dt.datetime.fromisoformat(started).timestamp())
+    generation = f"{epoch:020}-{int(run_id):020}"
+    image = env["RELEASE_IMAGE"] if action == "deploy" else IMAGE + "@" + env["ROLLBACK_DIGEST"]
+    params = ssm_arguments(environment, action, commit, image, env["EXPECTED_CURRENT_DIGEST"], generation)
+    instance = validated(env.get("SSM_INSTANCE_ID"), r"i-[0-9a-f]{17}", "instance ID")
+    document = validated(env.get("SSM_DOCUMENT_NAME"), r"QuizHub-[A-Za-z0-9_-]{1,80}", "SSM document name")
+    doc_version = validated(env.get("SSM_DOCUMENT_VERSION"), r"[1-9][0-9]{0,5}", "SSM document version")
+    origin = https_origin(env["API_HTTPS_ORIGIN"])
+    command = run("aws", "ssm", "send-command", "--instance-ids", instance, "--document-name", document,
+                  "--document-version", doc_version, "--parameters", json.dumps(params), "--timeout-seconds", "900",
+                  "--comment", f"QuizHub {environment} {action} run {run_id}", "--query", "Command.CommandId",
+                  "--output", "text").stdout.strip()
+    validated(command, r"[a-f0-9-]{36}", "SSM command ID")
+    summary(f"SSM command `{command}` uses `{image}`")
+    wait_for_ssm(command, instance)
+    smoke(origin)
+    summary(f"**{environment} {action} verified** at `{origin}`")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("select", "publish", "deploy"))
+    try:
+        {"select": select, "publish": publish, "deploy": deploy}[parser.parse_args().command]()
+    except (ReleaseError, urllib.error.URLError, KeyError, OSError, ValueError) as error:
+        if isinstance(error, ReleaseError):
+            parser.exit(1, f"{error}\n")
+        parser.exit(1, f"Release input or integration failed ({type(error).__name__})\n")

@@ -1,0 +1,187 @@
+name: Backend Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Release target
+        type: choice
+        options: [publish, staging, production]
+        required: true
+      operation:
+        description: Deploy a verified build or roll back to a previously verified image
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      commit:
+        description: Exact approved 40-character QuizHub backend SHA
+        type: string
+        required: true
+      version:
+        description: Optional immutable version alias, for example v2.0.0
+        type: string
+      rollback_digest:
+        description: Previous verified sha256 digest for rollback
+        type: string
+      expected_current_digest:
+        description: Digest currently in service, required for rollback
+        type: string
+
+permissions: {}
+
+env:
+  QUIZHUB_RELEASE_ENABLED: ${{ vars.QUIZHUB_RELEASE_ENABLED }}
+  QUIZHUB_ACTIVE_ENVIRONMENT: ${{ vars.QUIZHUB_ACTIVE_ENVIRONMENT }}
+  STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+  PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+  PRODUCTION_AUTO_DEPLOY_ENABLED: ${{ vars.PRODUCTION_AUTO_DEPLOY_ENABLED }}
+
+jobs:
+  select:
+    name: Check release authorization
+    if: >-
+      github.ref == 'refs/heads/main' && vars.QUIZHUB_RELEASE_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.QUIZHUB_ACTIVE_ENVIRONMENT == 'production' &&
+        vars.PRODUCTION_DEPLOY_ENABLED == 'true' && vars.PRODUCTION_AUTO_DEPLOY_ENABLED == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.select.outputs.commit }}
+      target: ${{ steps.select.outputs.target }}
+      action: ${{ steps.select.outputs.action }}
+      version: ${{ steps.select.outputs.version }}
+      rollback_digest: ${{ steps.select.outputs.rollback_digest }}
+      expected_current: ${{ steps.select.outputs.expected_current }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          RELEASE_TARGET: ${{ inputs.target }}
+          RELEASE_ACTION: ${{ inputs.operation }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
+          EXPECTED_CURRENT_DIGEST: ${{ inputs.expected_current_digest }}
+          STAGING_APPROVED_BRANCH: ${{ vars.STAGING_APPROVED_BRANCH }}
+        run: python3 scripts/ci/release.py select
+
+  verify:
+    needs: select
+    if: needs.select.outputs.action == 'deploy'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-ci.yml
+    with:
+      revision: ${{ needs.select.outputs.commit }}
+      release_artifact: true
+
+  publish:
+    name: Publish immutable backend image
+    needs: [select, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-publication
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: quizhub-ghcr-publish
+      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: backend-candidate
+          path: verified-image
+      - name: Verify and load only the candidate archive
+        working-directory: verified-image
+        run: |
+          sha256sum -c image.sha256
+          docker load --input image.tar.gz
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - id: publish
+        env:
+          RELEASE_COMMIT: ${{ needs.select.outputs.commit }}
+          RELEASE_VERSION: ${{ needs.select.outputs.version }}
+        run: python3 scripts/ci/release.py publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-release-manifest
+          path: release-manifest.json
+          if-no-files-found: error
+          retention-days: 90
+
+  deploy:
+    name: Deploy to approved environment
+    needs: [select, publish]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      needs.select.outputs.target != 'publish' &&
+      (needs.publish.result == 'success' ||
+       (needs.select.outputs.action == 'rollback' && needs.publish.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    environment:
+      name: ${{ needs.select.outputs.target }}
+    concurrency:
+      group: quizhub-deploy-${{ needs.select.outputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check required environment configuration
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          INSTANCE_ID: ${{ vars.SSM_INSTANCE_ID }}
+          DOCUMENT: ${{ vars.SSM_DOCUMENT_NAME }}
+          DOCUMENT_VERSION: ${{ vars.SSM_DOCUMENT_VERSION }}
+          API_ORIGIN: ${{ vars.API_HTTPS_ORIGIN }}
+        run: |
+          for variable in ROLE_ARN INSTANCE_ID DOCUMENT DOCUMENT_VERSION API_ORIGIN; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Missing deployment environment setting $variable"
+              exit 1
+            fi
+          done
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-duration-seconds: 1800
+          role-session-name: quizhub-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Invoke the restricted SSM document and verify HTTPS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSM_INSTANCE_ID: ${{ vars.SSM_INSTANCE_ID }}
+          SSM_DOCUMENT_NAME: ${{ vars.SSM_DOCUMENT_NAME }}
+          SSM_DOCUMENT_VERSION: ${{ vars.SSM_DOCUMENT_VERSION }}
+          API_HTTPS_ORIGIN: ${{ vars.API_HTTPS_ORIGIN }}
+          RELEASE_TARGET: ${{ needs.select.outputs.target }}
+          RELEASE_ACTION: ${{ needs.select.outputs.action }}
+          RELEASE_IMAGE: ${{ needs.publish.outputs.image }}
+          RELEASE_COMMIT: ${{ needs.select.outputs.commit }}
+          ROLLBACK_DIGEST: ${{ needs.select.outputs.rollback_digest }}
+          EXPECTED_CURRENT_DIGEST: ${{ needs.select.outputs.expected_current }}
+          AWS_PAGER: ''
+        run: python3 scripts/ci/release.py deploy
