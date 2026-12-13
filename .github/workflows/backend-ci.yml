@@ -24,5 +24,12 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: ./mvnw -B -ntp verify
+          cache-dependency-path: |
+            pom.xml
+            .mvn/wrapper/maven-wrapper.properties
+            .github/maven-settings.xml
+      - name: Verify with Maven
+        env:
+          MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
+        run: ./mvnw -B -ntp --settings .github/maven-settings.xml verify
       - run: docker build -t quizhub-backend:ci .
