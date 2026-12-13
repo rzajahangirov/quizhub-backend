@@ -24,6 +24,7 @@ public class AttemptFinalizer {
 
     private final AttemptAnswerRepository answers;
     private final OptionRepository options;
+    private final Scoreboards scoreboards;
 
     public void settleIfDue(Attempt attempt, Instant now) {
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
@@ -82,6 +83,7 @@ public class AttemptFinalizer {
         updateTotals(attempt, rows);
         attempt.setFinishedAt(finishedAt);
         attempt.setDurationSec(Math.toIntExact(Duration.between(attempt.getStartedAt(), finishedAt).toSeconds()));
+        scoreboards.credit(attempt, rows);
     }
 
     public static int maxPoints(AttemptAnswer answer) {

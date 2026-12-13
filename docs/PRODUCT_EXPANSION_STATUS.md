@@ -19,8 +19,9 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 | V2-009 | PARTIAL | Policy storage, admission, student attempt limits and pool snapshot. Delayed review gate implemented. Boundary tests pending. |
 | V2-010 | PARTIAL | Practice mode and account resume. Typed autosave and persisted flags. Immediate practice feedback pending. |
 | V2-011 | PARTIAL | Period totals, categories, streak, goals and history. Weighted finalized attempt readings added. |
-| V2-012–013 | NOT_STARTED | Global ranking and credits. |
-| V2-014 | PARTIAL | UTC streak and goal progress. Awards pending. |
+| V2-012 | PARTIAL | Six global metrics, deterministic SQL sort, consent, period, minimum samples and own rank. Full tie/property matrix pending. |
+| V2-013 | DONE | Unique logical quiz credits, concurrent finalization, guest exclusion and moderation filtering. |
+| V2-014 | PARTIAL | UTC streak, goal progress and six deduplicated personal awards. Classroom/live awards pending. |
 | V2-015–016 | NOT_STARTED | Classroom and assignments. |
 | V2-017 | PARTIAL | Manual scoring, revision and reasoned grade history tested. Gradebook and notification pending. |
 | V2-018–027 | NOT_STARTED | Live, operations, integrity, notifications, AI and moderation. |
@@ -30,3 +31,7 @@ Migrations V6 and V7 add student and administrator role values, learner profiles
 ## B2 typed questions and grading
 
 Migrations V8 and V9 add versioned question content, per-attempt typed answers and flags, weighted scoring, grading history and teacher question banks. Stable option identifiers use a private random namespace per question. Flyway V9 Maven verify passed 38 tests with zero failures, errors or skips. PostgreSQL covers typed bank copy isolation, grading rights, revision conflicts, pending exclusion and regrade.
+
+## B3 ranked credits and personal awards
+
+V10 persists score facts once per learner and logical quiz. Rankings use high-precision PostgreSQL arithmetic, terminal grades, current consent and moderation. Personal badges are reconciled idempotently when the owner opens their achievements. Flyway V10 Maven verify passed 39 tests with zero failures, errors or skips. The concurrent test submits two separate attempts for the same quiz and confirms one credit.
