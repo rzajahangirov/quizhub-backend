@@ -3,11 +3,15 @@
 - [x] Audit reference deployment without modifying USIN.
 - [x] Verify QuizHub origins, V2 bases and dirty worktrees.
 - [x] Create independent CI/CD worktrees for both repositories.
-- [ ] Strengthen backend verification, test migration compatibility and establish scanner baselines.
-- [ ] Implement guarded GHCR publication, release identity, SSM deployment and rollback.
-- [ ] Verify frontend CI and document its existing Vercel integration.
-- [ ] Lint workflows, exercise deployment guards locally and validate available integration checks.
-- [ ] Record local and GitHub evidence, document EC2 handoff and push reviewed commits.
+- [x] Strengthen backend verification, test migration compatibility and establish scanner baselines.
+- [x] Implement guarded GHCR publication, release identity, SSM deployment and rollback.
+- [x] Implement and locally verify the protected Preview relay and its CI. Document its existing Vercel integration and the owner steps.
+- [x] Lint workflows and verify deployment safeguards and migrations on GitHub-hosted Linux.
+- [x] Verify and incorporate the transferred EC2 commits. Retain one release workflow and document the host contract.
+- [x] Push the implementation branches and retain their test run links.
+- [x] Diagnose and fix the failing real-browser CI job; merge the product branch into the frontend pipeline branch (frontend CI 49186944192 green).
+- [x] Write the owner activation checklist and the server-agent gateway checklist.
+- [ ] Confirm a live protected Vercel Preview and the authorized SSM/GHCR release with the owner.
 
 ## Baselines
 

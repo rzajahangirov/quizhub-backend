@@ -50,3 +50,30 @@ A production manual rollback and staging rollback use the same interface: a know
 ## Vercel staging gateway
 
 Use only the exact protected Preview HTTPS origin supplied by its Vercel deployment. Confirm the existing dedicated Caddy header name and coordinate it with `QUIZHUB_STAGING_GATEWAY_HEADER` plus `QUIZHUB_STAGING_GATEWAY_SECRET` in Preview-only server configuration. Never publish the value. Keep direct API access denied without the credential. At Caddy, validate the relay credential and remove that header before proxying to Spring. Preserve app `Authorization`, `Cookie`, `Origin`, status codes, `Set-Cookie`, multipart and binary bodies. Add the exact approved Preview HTTPS origin to the Spring trusted origins. Internal health smoke may use private TLS and a trusted CA. Do not make actuator or PostgreSQL publicly reachable.
+
+### Preview gateway handoff checklist for the server agent
+
+The frontend relay (`server/quizhub-staging-relay.ts` on the frontend `feature/cicd-production-pipeline`) fixes these points. The live Caddyfile was not available to the CI/CD agent, so the snippet below is a sketch to adapt, not the deployed configuration.
+
+- **Header name.** The relay only sends a header whose name matches `^x-quizhub-[a-z0-9-]{1,50}$` (case-insensitive), for example `X-QuizHub-Staging-Gateway`. If Caddy already checks a differently named header, rename it there or agree on a new one; the relay will not send another form.
+- **Credential.** 16–512 printable ASCII characters, stored as a Sensitive Preview-only Vercel variable and in root-only server configuration. Never in Git, query strings, logs or CLI arguments.
+- **Caddy behavior.** Admit `/api/v1/*` only when the header matches, delete it before `reverse_proxy`, keep everything else returning 403. Example shape:
+
+  ```caddyfile
+  quizhub-api.duckdns.org {
+      @relay {
+          path /api/v1/*
+          header X-QuizHub-Staging-Gateway {$QUIZHUB_STAGING_GATEWAY_SECRET}
+      }
+      handle @relay {
+          request_header -X-QuizHub-Staging-Gateway
+          reverse_proxy backend:8080
+      }
+      respond 403
+  }
+  ```
+
+- **Spring.** Add the exact Preview origin (`https://<deployment>.vercel.app`, no path or port) to `APP_ALLOWED_ORIGINS`; keep `APP_AUTH_COOKIE_SECURE=true`. Each new Preview deployment URL is a new origin unless the owner assigns a stable Preview domain.
+- **Relay limits to keep in mind.** The relay waits 55 seconds for the backend (function `maxDuration` 60). AI drafting of more than about 10 questions can exceed this and returns 504 `STAGING_UPSTREAM_TIMEOUT` on Preview only. Request bodies above about 4.5 MB return 413 unless the owner enables `VERCEL_SUPPORT_LARGE_REQUEST_BODY`.
+- **Client IP.** The relay drops forwarded headers, so Spring cannot tell Preview users apart. `RateLimits` keys on `getRemoteAddr()`, so all Preview logins share one 5-per-15-minutes budget until a trusted-proxy IP strategy is designed.
+- **Acceptance.** After the change: a request to `https://quizhub-api.duckdns.org/api/v1/discover/categories` without the header still returns 403, the Preview catalog loads, and login, reload refresh, logout (then 401 on refresh), guest play, upload, export and live polling work through the Preview.
