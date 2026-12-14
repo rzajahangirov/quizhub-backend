@@ -27,6 +27,13 @@ Bu siyahı yalnız adları göstərir. Heç bir məxfi dəyəri Git-ə, hesabata
 - [ ] Spring `APP_ALLOWED_ORIGINS` dəqiq Preview origin-ini ehtiva edir. `APP_AUTH_COOKIE_SECURE=true` qalır.
 - [ ] Giriş limiti (`LOGIN` 5/15 dəq/IP) `getRemoteAddr()` ilə hesablanır. Relay arxasında bütün Preview istifadəçiləri eyni ünvanla görünür. Sınaq zamanı ardıcıl girişlər 429 verə bilər, hər sınaq qrupundan sonra 15 dəqiqə gözləyin. Etibarlı proxy-dən real IP-nin götürülməsi ayrıca backend dəyişikliyidir.
 
+## 2a. Staging-də test məlumatları (istəyə bağlı)
+
+- [ ] Server runtime konfiqurasiyasında (root-only): `APP_DEMO_DATA_ENABLED=true` və `APP_DEMO_DATA_PASSWORD` (12–72 bayt, **Sensitive**, Git-ə yazılmır).
+- [ ] `DemoDataInitializer` olan backend build-i deploy edilir. Birinci startda 1 müəllim (`aysel.mammadova@demo.test`) və 3 tələbə (`kamran.quliyev@`, `nigar.hasanova@`, `leyla.ismayilova@demo.test`) yaradılır. Log-da `Demo data created` görünür; parol log-a yazılmır.
+- [ ] Uğurlu startdan sonra `APP_DEMO_DATA_ENABLED=false` edilir; məlumat qalır. Hər hansı demo hesab mövcuddursa initializer heç nə etmir.
+- [ ] Production-da **heç vaxt** aktiv edilmir.
+
 ## 3. GitHub (backend release)
 
 - [ ] Mühitlər: `release-publication`, `quizhub-staging`, `quizhub-production`. Reviewer və yalnız `main` deployment branch məhdudiyyəti.

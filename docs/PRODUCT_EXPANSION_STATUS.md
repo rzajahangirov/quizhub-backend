@@ -66,16 +66,16 @@ Real xarici AI provayderinə çağırış sayı sıfırdır. Testlər yalnız di
 | V2-023 | DONE | Lossless/lossy WebP PNG kimi saxlanır, pozulmuş fayl rədd edilir; canlı media yalnız həmin sessiyanın açıq turunda. UI WebP qəbul edir. |
 | V2-024 | DONE | Paralel bağlantı vs reload, 4 bağlantı limiti, 400 ms hədd, opt-in siyasət, xala təsir yoxdur. Player 20 saniyədən bir heartbeat göndərir. |
 | V2-025 | DONE | Dəvət hər aktiv, dayandırılmamış üzvə bir dəfə; real Chrome-da inbox linki PIN-ə aparır. |
-| V2-026 | PARTIAL | Provayderdən asılı olmayan hissə tamdır: 503 `AI_NOT_CONFIGURED`, deterministik provayderlə tövsiyə, məxfilik və qiymətin dəyişməməsi. **Real provayder yoxlaması BLOCKED:** sahib tərəfindən təsdiqlənmiş açar yoxdur. |
+| V2-026 | DONE | 503 `AI_NOT_CONFIGURED`, deterministik provayderlə tövsiyə, məxfilik və qiymətin dəyişməməsi testlərlə yoxlanıb. 14 dekabrda sahibin Gemini açarı (`gemini-3.8-flash`) ilə demo backend üzərindən real yoxlama: mövzu üzrə 7 tipin hamısı (7 sual, 45 s) və 20 sual (71 s), DOCX-dən 3 sual, analitika və esse tövsiyəsi (Azərbaycan dilində); hamısı validasiyadan keçdi, təklif qaralamaya əlavə edildi. `GeminiQuizProviderTest` (4) lokal stub ilə müqaviləni yoxlayır. |
 | V2-027 | DONE | Dayandırma/bərpa (backend və real Chrome); şikayət → həll → gizlətmə (kataloq və kodla giriş bağlanır, sahibə bildiriş) → bərpa real Chrome-da. |
 | V2-028 | DONE | Təmiz V1–V16 sxemi və V13 → V16 yüksəltməsi məlumat barmaq izləri ilə. |
 | V2-029 | DONE | Hər iki feature budağı GitHub-da; sahibin review-u qalır. |
 
-**Yekun: 28 DONE, 1 PARTIAL (V2-026 — yalnız xarici provayder açarı səbəbindən BLOCKED).**
+**Yekun: 29 DONE.** V2-026 14 dekabrda real Gemini provayderi ilə bağlandı.
 
 ## Lokal rejim
 
-CSV idxalı üçün Commons CSV 1.14.1, XLSX üçün Apache POI 6.0.0, PDF üçün PDFBox 3.0.8, WebP dekodu üçün TwelveMonkeys `imageio-webp` 3.15.3 istifadə olunur. Könüllü AI konfiqurasiyası `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` ilə verilir.
+CSV idxalı üçün Commons CSV 1.14.1, XLSX üçün Apache POI 6.0.0, PDF üçün PDFBox 3.0.8, WebP dekodu üçün TwelveMonkeys `imageio-webp` 3.15.3 istifadə olunur. Könüllü AI konfiqurasiyası `AI_PROVIDER` (`gemini` və ya `openai`), `AI_MODEL`, `AI_API_KEY` ilə verilir; `compose.yaml` bu dəyişənləri konteynerə ötürür.
 
 - Real rejim: backend prosesinə `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` dəyərlərini mühitdən və ya izlənməyən `.env`-dən verin, `mvnw.cmd spring-boot:run` işlədin. Lokal HTTP üçün `APP_AUTH_COOKIE_SECURE=false` və frontend origin-i üçün `APP_ALLOWED_ORIGINS`.
 - Yaddaş az olan Windows maşınında testlər üçün: `$env:JAVA_TOOL_OPTIONS='-Xmx768m -XX:ReservedCodeCacheSize=96m -XX:+UseSerialGC -XX:TieredStopAtLevel=1'` (wrapper boşluqlu yolda `-DargLine` dəyərini düzgün ötürmür).

@@ -36,6 +36,10 @@ app:
     cookie-secure: ${APP_AUTH_COOKIE_SECURE:true}
   cors:
     allowed-origins: ${APP_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+  # Optional sample data for local and staging checks (DemoDataInitializer). Never enable on production.
+  demo-data:
+    enabled: ${APP_DEMO_DATA_ENABLED:false}
+    password: ${APP_DEMO_DATA_PASSWORD:}
 
 springdoc:
   swagger-ui:

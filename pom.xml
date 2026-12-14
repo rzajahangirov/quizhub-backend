@@ -226,6 +226,18 @@
 					</execution>
 				</executions>
 			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<!-- A developer's .env may hold a real AI key; tests opt in to a provider explicitly. -->
+						<AI_PROVIDER>none</AI_PROVIDER>
+						<!-- Demo data would leak into the shared test database; its own test enables it explicitly. -->
+						<APP_DEMO_DATA_ENABLED>false</APP_DEMO_DATA_ENABLED>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 

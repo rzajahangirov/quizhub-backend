@@ -51,6 +51,10 @@ A production manual rollback and staging rollback use the same interface: a know
 
 Use only the exact protected Preview HTTPS origin supplied by its Vercel deployment. Confirm the existing dedicated Caddy header name and coordinate it with `QUIZHUB_STAGING_GATEWAY_HEADER` plus `QUIZHUB_STAGING_GATEWAY_SECRET` in Preview-only server configuration. Never publish the value. Keep direct API access denied without the credential. At Caddy, validate the relay credential and remove that header before proxying to Spring. Preserve app `Authorization`, `Cookie`, `Origin`, status codes, `Set-Cookie`, multipart and binary bodies. Add the exact approved Preview HTTPS origin to the Spring trusted origins. Internal health smoke may use private TLS and a trusted CA. Do not make actuator or PostgreSQL publicly reachable.
 
+### Optional staging demo data
+
+Builds from `feature/product-expansion-v2` merged here contain `DemoDataInitializer`. To show sample data on staging, add `APP_DEMO_DATA_ENABLED=true` and `APP_DEMO_DATA_PASSWORD` (12–72 bytes, root-only, never in Git or logs) to the staging runtime configuration and start the new image once. The initializer creates one teacher and three `@demo.test` students with quizzes, attempts, a classroom, essays and live sessions in a single transaction, logs only the emails, and does nothing when any demo account exists. Turn the flag off again after `Demo data created` appears. Never set it on production.
+
 ### Preview gateway handoff checklist for the server agent
 
 The frontend relay (`server/quizhub-staging-relay.ts` on the frontend `feature/cicd-production-pipeline`) fixes these points. The live Caddyfile was not available to the CI/CD agent, so the snippet below is a sketch to adapt, not the deployed configuration.
