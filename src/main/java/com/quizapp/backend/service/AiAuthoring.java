@@ -11,8 +11,11 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,14 +23,26 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 @Service
-@RequiredArgsConstructor
 public class AiAuthoring {
+    private static final Logger log = LoggerFactory.getLogger(AiAuthoring.class);
     private final JdbcClient jdbc;
     private final QuizAiProvider provider;
     private final ObjectMapper json;
     private final TransactionTemplate transactions;
+    private final Executor executor;
+
+    public AiAuthoring(JdbcClient jdbc, QuizAiProvider provider, ObjectMapper json, TransactionTemplate transactions,
+                       @Qualifier("aiAuthoringExecutor") Executor executor) {
+        this.jdbc = jdbc;
+        this.provider = provider;
+        this.json = json;
+        this.transactions = transactions;
+        this.executor = executor;
+    }
 
     public enum Status { PENDING, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 
@@ -59,8 +74,7 @@ public class AiAuthoring {
         UUID id = transactions.execute(transaction -> {
             jdbc.sql("select id from users where id = :owner for update").param("owner", owner).query(UUID.class).single();
             long active = jdbc.sql("""
-                    select count(*) from ai_jobs where owner_id = :owner and created_at > now() - interval '1 minute'
-                        and status in ('PENDING','RUNNING')
+                    select count(*) from ai_jobs where owner_id = :owner and status in ('PENDING','RUNNING')
                     """).param("owner", owner).query(Long.class).single();
             if (active != 0) {
                 throw new ConflictException("Another authoring job is already running");
@@ -68,8 +82,18 @@ public class AiAuthoring {
             return jdbc.sql("insert into ai_jobs (owner_id, status, purpose) values (:owner, 'PENDING', :purpose) returning id")
                     .param("owner", owner).param("purpose", source == null ? "TOPIC" : "DOCUMENT").query(UUID.class).single();
         });
+        try {
+            executor.execute(() -> run(id, input, source));
+        } catch (RejectedExecutionException busy) {
+            jdbc.sql("update ai_jobs set status = 'FAILED', error_code = 'AI_QUEUE_FULL' where id = :id and status = 'PENDING'")
+                    .param("id", id).update();
+        }
+        return job(owner, id);
+    }
+
+    private void run(UUID id, Request input, String source) {
         if (jdbc.sql("update ai_jobs set status = 'RUNNING' where id = :id and status = 'PENDING'").param("id", id).update() == 0) {
-            return job(owner, id);
+            return;
         }
         try {
             var suggestions = provider.suggest(input, source);
@@ -81,10 +105,11 @@ public class AiAuthoring {
             jdbc.sql("update ai_jobs set status = 'SUCCEEDED', suggestions = cast(:content as jsonb) where id = :id and status = 'RUNNING'")
                     .param("id", id).param("content", json.writeValueAsString(clean)).update();
         } catch (RuntimeException failure) {
+            String code = failure instanceof BusinessRuleException ? "AI_INVALID_OUTPUT" : "AI_PROVIDER_FAILED";
+            log.warn("AI authoring job {} failed with {} ({})", id, code, failure.getClass().getSimpleName());
             jdbc.sql("update ai_jobs set status = 'FAILED', error_code = :code where id = :id and status = 'RUNNING'")
-                    .param("id", id).param("code", failure instanceof BusinessRuleException ? "AI_INVALID_OUTPUT" : "AI_PROVIDER_FAILED").update();
+                    .param("id", id).param("code", code).update();
         }
-        return job(owner, id);
     }
 
     public Job job(UUID owner, UUID id) {
@@ -101,11 +126,11 @@ public class AiAuthoring {
         return job(owner, id);
     }
 
-    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000, initialDelay = 300_000)
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public void recover() {
         jdbc.sql("""
                 update ai_jobs set status = 'FAILED', error_code = 'AI_JOB_EXPIRED'
-                where status in ('PENDING','RUNNING') and created_at < now() - interval '2 minutes'
+                where status in ('PENDING','RUNNING') and created_at < now() - interval '5 minutes'
                 """).update();
     }
 

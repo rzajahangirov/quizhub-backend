@@ -11,7 +11,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /** Sends AI provider requests with a bounded response size; failures never carry the API key. */
@@ -23,8 +27,17 @@ final class AiHttp {
     private AiHttp() {}
 
     static String send(HttpClient client, HttpRequest request, String provider, String secret) {
+        long deadline = System.nanoTime() + request.timeout().orElseThrow().toNanos();
         try {
-            var response = client.send(request, ignored -> bounded());
+            var response = fetch(client, request, deadline);
+            if (response.statusCode() == 503 && response.headers().firstValue("Retry-After").isEmpty()) {
+                long delay = ThreadLocalRandom.current().nextLong(750, 1_251);
+                if (deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(delay + 2_000)) {
+                    log.warn("{} AI provider returned HTTP 503; retrying once", provider);
+                    Thread.sleep(delay);
+                    response = fetch(client, request, deadline);
+                }
+            }
             String body = new String(response.body(), StandardCharsets.UTF_8);
             if (response.statusCode() / 100 != 2) {
                 var status = ERROR_STATUS.matcher(body);
@@ -36,9 +49,23 @@ final class AiHttp {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("AI provider request was interrupted");
-        } catch (IOException error) {
-            log.warn("{} AI request failed: {}", provider, error.getClass().getSimpleName());
+        } catch (TimeoutException error) {
+            log.warn("{} AI request timed out", provider);
+            throw new IllegalStateException("AI provider request timed out");
+        } catch (ExecutionException error) {
+            log.warn("{} AI request failed: {}", provider, error.getCause().getClass().getSimpleName());
             throw new IllegalStateException("AI provider request failed");
+        }
+    }
+
+    private static HttpResponse<byte[]> fetch(HttpClient client, HttpRequest request, long deadline)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        var pending = client.sendAsync(request, ignored -> bounded());
+        try {
+            return pending.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException | TimeoutException error) {
+            pending.cancel(true);
+            throw error;
         }
     }
 

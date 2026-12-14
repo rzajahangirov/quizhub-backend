@@ -27,8 +27,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -175,15 +177,32 @@ class ProductOperationsTests extends PostgresTestSupport {
             @Override public boolean configured() { return true; }
             @Override public List<TypedQuestion> suggest(AiAuthoring.Request input, String text) { return List.of(choice); }
         };
-        var ai = new AiAuthoring(jdbc, provider, json, transactions);
+        var submitted = new ArrayList<Runnable>();
+        var ai = new AiAuthoring(jdbc, provider, json, transactions, submitted::add);
         var request = new AiAuthoring.Request("Fixture", 1, "EN", QuizPolicy.Difficulty.EASY,
                 List.of(TypedQuestion.Type.SHORT_ANSWER), null);
-        var job = ai.generate(owner, request, null);
+        var pending = ai.generate(owner, request, null);
+        assertThat(pending.status()).isEqualTo(AiAuthoring.Status.PENDING);
+        jdbc.sql("update ai_jobs set created_at = now() - interval '2 minutes' where id = :id").param("id", pending.id()).update();
+        ai.recover();
+        assertThatThrownBy(() -> ai.generate(owner, request, null)).isInstanceOf(ConflictException.class);
+        submitted.removeFirst().run();
+        var job = ai.job(owner, pending.id());
         assertThat(job.status()).isEqualTo(AiAuthoring.Status.SUCCEEDED);
         assertThat(job.suggestions()).extracting(TypedQuestion::text).containsExactly("Sample prompt");
         assertThatThrownBy(() -> ai.job(outsider, job.id())).isInstanceOf(ResourceNotFoundException.class);
-        assertThat(ai.generate(owner, new AiAuthoring.Request("Fixture", 2, "EN", QuizPolicy.Difficulty.EASY,
-                List.of(TypedQuestion.Type.SHORT_ANSWER), null), null).errorCode()).isEqualTo("AI_INVALID_OUTPUT");
+        var invalid = ai.generate(owner, new AiAuthoring.Request("Fixture", 2, "EN", QuizPolicy.Difficulty.EASY,
+                List.of(TypedQuestion.Type.SHORT_ANSWER), null), null);
+        submitted.removeFirst().run();
+        assertThat(ai.job(owner, invalid.id()).errorCode()).isEqualTo("AI_INVALID_OUTPUT");
+
+        var cancelled = ai.generate(owner, request, null);
+        assertThat(ai.cancel(owner, cancelled.id()).status()).isEqualTo(AiAuthoring.Status.CANCELLED);
+        submitted.removeFirst().run();
+        assertThat(ai.job(owner, cancelled.id()).suggestions()).isEmpty();
+
+        var saturated = new AiAuthoring(jdbc, provider, json, transactions, task -> { throw new RejectedExecutionException(); });
+        assertThat(saturated.generate(owner, request, null).errorCode()).isEqualTo("AI_QUEUE_FULL");
         var report = new ByteArrayOutputStream();
         try (var zip = new java.util.zip.ZipOutputStream(report)) {
             zip.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));

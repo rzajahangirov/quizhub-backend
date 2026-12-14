@@ -22,7 +22,8 @@ public class GeminiQuizProvider implements QuizAiProvider {
     private static final int AUTHORING_TOKENS = 32_768;
     private static final int ADVICE_TOKENS = 8_192;
     private static final Duration AUTHORING_TIMEOUT = Duration.ofSeconds(180);
-    private static final Duration ADVICE_TIMEOUT = Duration.ofSeconds(60);
+    // Advice is synchronous and must finish before the Vercel relay's 55-second deadline.
+    private static final Duration ADVICE_TIMEOUT = Duration.ofSeconds(45);
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final ObjectMapper json;
     private final String key;
@@ -62,7 +63,11 @@ public class GeminiQuizProvider implements QuizAiProvider {
         var generation = new LinkedHashMap<String, Object>();
         generation.put("maxOutputTokens", maxTokens);
         generation.put("temperature", 0.4);
-        if (jsonOutput) generation.put("responseMimeType", "application/json");
+        if (jsonOutput) {
+            generation.put("responseMimeType", "application/json");
+        } else if (model.startsWith("gemini-3.8-flash")) {
+            generation.put("thinkingConfig", Map.of("thinkingLevel", "LOW"));
+        }
         Map<String, Object> payload = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", instructions))),
                 "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", input)))),

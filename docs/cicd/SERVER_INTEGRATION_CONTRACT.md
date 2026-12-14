@@ -78,6 +78,6 @@ The frontend relay (`server/quizhub-staging-relay.ts` on the frontend `feature/c
   ```
 
 - **Spring.** Add the exact Preview origin (`https://<deployment>.vercel.app`, no path or port) to `APP_ALLOWED_ORIGINS`; keep `APP_AUTH_COOKIE_SECURE=true`. Each new Preview deployment URL is a new origin unless the owner assigns a stable Preview domain.
-- **Relay limits to keep in mind.** The relay waits 55 seconds for the backend (function `maxDuration` 60). AI drafting of more than about 10 questions can exceed this and returns 504 `STAGING_UPSTREAM_TIMEOUT` on Preview only. Request bodies above about 4.5 MB return 413 unless the owner enables `VERCEL_SUPPORT_LARGE_REQUEST_BODY`.
+- **Relay limits to keep in mind.** The relay waits 55 seconds for the backend (function `maxDuration` 60). AI drafting runs as a polled backend job, and synchronous AI advice has a shorter provider deadline. Request bodies above about 4.5 MB return 413 unless the owner enables `VERCEL_SUPPORT_LARGE_REQUEST_BODY`.
 - **Client IP.** The relay drops forwarded headers, so Spring cannot tell Preview users apart. `RateLimits` keys on `getRemoteAddr()`, so all Preview logins share one 5-per-15-minutes budget until a trusted-proxy IP strategy is designed.
 - **Acceptance.** After the change: a request to `https://quizhub-api.duckdns.org/api/v1/discover/categories` without the header still returns 403, the Preview catalog loads, and login, reload refresh, logout (then 401 on refresh), guest play, upload, export and live polling work through the Preview.
