@@ -24,7 +24,7 @@ Set `AI_PROVIDER` (`gemini` or `openai`), `AI_API_KEY` and `AI_MODEL` in the bac
 
 Topic and document authoring return an AI job for the teacher to poll. A bounded worker calls the provider and validates every suggestion. Gemini drafting has a 180-second budget while the relay handles only short job creation and status requests. Restarted or interrupted jobs expire after five minutes. Uploads accept PDF or DOCX up to 10 MB, with a 50-page PDF limit and a 25,000-character extraction limit. The job retains no uploaded file or extracted source text in the database. Teacher approval is a separate draft edit.
 
-Analytics and essay advice use the same provider, are written in Azerbaijani and respond synchronously. OpenAI has a 40-second provider budget and Gemini has 45 seconds. Gemini sends its key in the `x-goog-api-key` header, requests JSON for drafts and skips thought parts. Blocked, truncated or empty replies are provider failures.
+Analytics and essay advice use the same provider and are written in Azerbaijani. The web client submits advice with `?async=true` and polls the owned job at `GET /api/v1/ai/advice/jobs/{id}`. Gemini has a 180-second provider budget for background advice. Legacy synchronous requests keep their 40-second OpenAI and 45-second Gemini budgets. The advice job stores the generated advice for one hour and does not store the teacher's excerpt. Gemini sends its key in the `x-goog-api-key` header, requests JSON for drafts and skips thought parts. Blocked, truncated or empty replies are provider failures.
 
 ## Administrator role
 

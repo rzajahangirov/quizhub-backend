@@ -7904,7 +7904,17 @@
             "accountBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "async",
+            "in": "query",
+            "description": "Set to true to start a background job and receive its ID.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response",
@@ -7934,6 +7944,27 @@
           },
           "default": {
             "$ref": "#/components/responses/Failure"
+          },
+          "202": {
+            "description": "Advice job accepted. Poll GET /ai/advice/jobs/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiAdviceJob"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -7980,7 +8011,17 @@
             "accountBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "async",
+            "in": "query",
+            "description": "Set to true to start a background job and receive its ID.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response",
@@ -8010,6 +8051,27 @@
           },
           "default": {
             "$ref": "#/components/responses/Failure"
+          },
+          "202": {
+            "description": "Advice job accepted. Poll GET /ai/advice/jobs/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiAdviceJob"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -8042,6 +8104,55 @@
           }
         },
         "description": "Advisory only and never changes grades. 503 AI_NOT_CONFIGURED without a configured provider, 502 AI_PROVIDER_FAILED on provider errors, 429 after six requests per teacher per minute. Only the teacher-supplied excerpt and the question's maximum points are sent; the stored answer is not. Excerpts containing an email address, URL or phone number are rejected."
+      }
+    },
+    "/ai/advice/jobs/{id}": {
+      "get": {
+        "summary": "Read an owned advice job and its result",
+        "x-role": "T",
+        "x-contract-detail": "specified",
+        "security": [
+          {
+            "accountBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current advice job status and result. Results expire after one hour.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiAdviceJob"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
       }
     }
   },
@@ -10637,6 +10748,42 @@
           "label",
           "status",
           "role"
+        ]
+      },
+      "AiAdviceJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "CANCELLED"
+            ]
+          },
+          "advice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "advice",
+          "errorCode"
         ]
       }
     },

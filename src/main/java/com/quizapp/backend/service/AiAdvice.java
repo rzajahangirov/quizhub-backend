@@ -33,13 +33,22 @@ public class AiAdvice {
     public static final class ProviderFailure extends RuntimeException {}
 
     public Result analytics(UUID owner, AnalyticsRequest input) {
+        return ask(prepareAnalytics(owner, input));
+    }
+
+    public Analytics prepareAnalytics(UUID owner, AnalyticsRequest input) {
         requireConfigured();
         var summary = reports.summary(owner, input.quizId(), new QuizReportData.Filter(input.versionId(), null, null, null, null, null));
-        return ask(owner, new Analytics(summary.completed(), summary.averagePercent(), summary.medianPercent(), summary.passes(),
-                summary.passEligible(), summary.correct(), summary.partial(), summary.blank(), summary.presented()));
+        limits.require(RateLimits.Policy.AI_ADVICE, owner.toString());
+        return new Analytics(summary.completed(), summary.averagePercent(), summary.medianPercent(), summary.passes(),
+                summary.passEligible(), summary.correct(), summary.partial(), summary.blank(), summary.presented());
     }
 
     public Result grading(UUID owner, GradingRequest input) {
+        return ask(prepareGrading(owner, input));
+    }
+
+    public Grading prepareGrading(UUID owner, GradingRequest input) {
         requireConfigured();
         if (!input.privacyConfirmed() || CONTACT.matcher(input.excerpt()).find()) {
             throw new BusinessRuleException("Confirm that the excerpt does not identify the learner or include contact information");
@@ -53,19 +62,21 @@ public class AiAdvice {
                 and q.product_question->>'type' = 'ESSAY' and x.product_answer is not null and x.earned_points is null
                 """).param("owner", owner).param("answer", input.answerId()).query(Integer.class).optional()
                 .orElseThrow(() -> new ResourceNotFoundException("Gradable answer not found"));
-        return ask(owner, new Grading(max, input.excerpt().strip()));
+        limits.require(RateLimits.Policy.AI_ADVICE, owner.toString());
+        return new Grading(max, input.excerpt().strip());
     }
 
-    private Result ask(UUID owner, Context context) {
-        limits.require(RateLimits.Policy.AI_ADVICE, owner.toString());
-        String advice;
+    private Result ask(Context context) {
         try {
-            advice = provider.advise(context);
+            return new Result(usableText(provider.advise(context)));
         } catch (RuntimeException failure) {
             throw new ProviderFailure();
         }
+    }
+
+    static String usableText(String advice) {
         if (advice == null || advice.isBlank() || advice.length() > 4000) throw new ProviderFailure();
-        return new Result(advice.strip());
+        return advice.strip();
     }
 
     private void requireConfigured() {

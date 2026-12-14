@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
 
 @Service
 public class AiAuthoring {
@@ -52,6 +53,7 @@ public class AiAuthoring {
                           @Size(max = 1000) String instructions) {}
     public record Capabilities(boolean configured, List<String> purposes) {}
     public record Job(UUID id, Status status, List<TypedQuestion> suggestions, String errorCode) {}
+    public record AdviceJob(UUID id, Status status, String advice, String errorCode) {}
 
     public static final class Unavailable extends RuntimeException {}
 
@@ -71,42 +73,56 @@ public class AiAuthoring {
         if (source == null && (input.topic() == null || input.topic().isBlank())) {
             throw new BusinessRuleException("A topic is required");
         }
+        UUID id = enqueue(owner, source == null ? "TOPIC" : "DOCUMENT", () -> {
+            var suggestions = provider.suggest(input, source);
+            if (suggestions == null || suggestions.size() != input.count()
+                    || suggestions.stream().anyMatch(q -> q == null || !input.types().contains(q.type()) || q.mediaId() != null)) {
+                throw new BusinessRuleException("Invalid question suggestions");
+            }
+            return suggestions.stream().map(TypedScoring::validate).toList();
+        });
+        return job(owner, id);
+    }
+
+    public AdviceJob advise(UUID owner, AiAdvice.Context context) {
+        if (!provider.configured() || !provider.supportsAdvice()) throw new Unavailable();
+        String purpose = context instanceof AiAdvice.Analytics ? "ANALYTICS_ADVICE" : "GRADING_ADVICE";
+        UUID id = enqueue(owner, purpose, () -> AiAdvice.usableText(provider.adviseInBackground(context)));
+        return adviceJob(owner, id);
+    }
+
+    private UUID enqueue(UUID owner, String purpose, Supplier<?> work) {
         UUID id = transactions.execute(transaction -> {
             jdbc.sql("select id from users where id = :owner for update").param("owner", owner).query(UUID.class).single();
             long active = jdbc.sql("""
                     select count(*) from ai_jobs where owner_id = :owner and status in ('PENDING','RUNNING')
                     """).param("owner", owner).query(Long.class).single();
             if (active != 0) {
-                throw new ConflictException("Another authoring job is already running");
+                throw new ConflictException("Another AI job is already running");
             }
             return jdbc.sql("insert into ai_jobs (owner_id, status, purpose) values (:owner, 'PENDING', :purpose) returning id")
-                    .param("owner", owner).param("purpose", source == null ? "TOPIC" : "DOCUMENT").query(UUID.class).single();
+                    .param("owner", owner).param("purpose", purpose).query(UUID.class).single();
         });
         try {
-            executor.execute(() -> run(id, input, source));
+            executor.execute(() -> run(id, work));
         } catch (RejectedExecutionException busy) {
             jdbc.sql("update ai_jobs set status = 'FAILED', error_code = 'AI_QUEUE_FULL' where id = :id and status = 'PENDING'")
                     .param("id", id).update();
         }
-        return job(owner, id);
+        return id;
     }
 
-    private void run(UUID id, Request input, String source) {
+    private void run(UUID id, Supplier<?> work) {
         if (jdbc.sql("update ai_jobs set status = 'RUNNING' where id = :id and status = 'PENDING'").param("id", id).update() == 0) {
             return;
         }
         try {
-            var suggestions = provider.suggest(input, source);
-            if (suggestions == null || suggestions.size() != input.count()
-                    || suggestions.stream().anyMatch(q -> q == null || !input.types().contains(q.type()) || q.mediaId() != null)) {
-                throw new BusinessRuleException("Invalid question suggestions");
-            }
-            var clean = suggestions.stream().map(TypedScoring::validate).toList();
+            String result = json.writeValueAsString(work.get());
             jdbc.sql("update ai_jobs set status = 'SUCCEEDED', suggestions = cast(:content as jsonb) where id = :id and status = 'RUNNING'")
-                    .param("id", id).param("content", json.writeValueAsString(clean)).update();
+                    .param("id", id).param("content", result).update();
         } catch (RuntimeException failure) {
             String code = failure instanceof BusinessRuleException ? "AI_INVALID_OUTPUT" : "AI_PROVIDER_FAILED";
-            log.warn("AI authoring job {} failed with {} ({})", id, code, failure.getClass().getSimpleName());
+            log.warn("AI job {} failed with {} ({})", id, code, failure.getClass().getSimpleName());
             jdbc.sql("update ai_jobs set status = 'FAILED', error_code = :code where id = :id and status = 'RUNNING'")
                     .param("id", id).param("code", code).update();
         }
@@ -115,13 +131,28 @@ public class AiAuthoring {
     public Job job(UUID owner, UUID id) {
         return jdbc.sql("""
                 select id, status, suggestions, error_code from ai_jobs where owner_id = :owner and id = :id
+                  and purpose in ('TOPIC', 'DOCUMENT')
                 """).param("owner", owner).param("id", id).query((rs, i) -> new Job(rs.getObject("id", UUID.class),
                 Status.valueOf(rs.getString("status")), List.of(json.readValue(rs.getString("suggestions"), TypedQuestion[].class)),
                 rs.getString("error_code"))).optional().orElseThrow(() -> new ResourceNotFoundException("Authoring job not found"));
     }
 
+    public AdviceJob adviceJob(UUID owner, UUID id) {
+        return jdbc.sql("""
+                select id, status, suggestions, error_code from ai_jobs where owner_id = :owner and id = :id
+                  and purpose in ('ANALYTICS_ADVICE', 'GRADING_ADVICE')
+                """).param("owner", owner).param("id", id).query((rs, i) -> {
+                    Status status = Status.valueOf(rs.getString("status"));
+                    String advice = status == Status.SUCCEEDED ? json.readValue(rs.getString("suggestions"), String.class) : null;
+                    return new AdviceJob(id, status, advice, rs.getString("error_code"));
+                }).optional().orElseThrow(() -> new ResourceNotFoundException("Advice job not found"));
+    }
+
     public Job cancel(UUID owner, UUID id) {
-        jdbc.sql("update ai_jobs set status = 'CANCELLED' where owner_id = :owner and id = :id and status in ('PENDING','RUNNING')")
+        jdbc.sql("""
+                update ai_jobs set status = 'CANCELLED' where owner_id = :owner and id = :id
+                  and purpose in ('TOPIC', 'DOCUMENT') and status in ('PENDING','RUNNING')
+                """)
                 .param("owner", owner).param("id", id).update();
         return job(owner, id);
     }
@@ -131,6 +162,10 @@ public class AiAuthoring {
         jdbc.sql("""
                 update ai_jobs set status = 'FAILED', error_code = 'AI_JOB_EXPIRED'
                 where status in ('PENDING','RUNNING') and created_at < now() - interval '5 minutes'
+                """).update();
+        jdbc.sql("""
+                delete from ai_jobs where purpose in ('ANALYTICS_ADVICE', 'GRADING_ADVICE')
+                  and created_at < now() - interval '1 hour'
                 """).update();
     }
 

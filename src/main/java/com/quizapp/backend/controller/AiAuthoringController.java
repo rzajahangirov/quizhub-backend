@@ -76,6 +76,25 @@ public class AiAuthoringController {
         return ApiResponse.success(advice.grading(id(owner), input));
     }
 
+    @PostMapping(value = "/advice/analytics", params = "async=true")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ResponseDto<AiAuthoring.AdviceJob> queueAnalytics(Principal owner, @Valid @RequestBody AiAdvice.AnalyticsRequest input) {
+        UUID teacher = id(owner);
+        return ApiResponse.success(ai.advise(teacher, advice.prepareAnalytics(teacher, input)));
+    }
+
+    @PostMapping(value = "/advice/grading", params = "async=true")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ResponseDto<AiAuthoring.AdviceJob> queueGrading(Principal owner, @Valid @RequestBody AiAdvice.GradingRequest input) {
+        UUID teacher = id(owner);
+        return ApiResponse.success(ai.advise(teacher, advice.prepareGrading(teacher, input)));
+    }
+
+    @GetMapping("/advice/jobs/{id}")
+    public ResponseDto<AiAuthoring.AdviceJob> adviceJob(Principal owner, @PathVariable UUID id) {
+        return ApiResponse.success(ai.adviceJob(id(owner), id));
+    }
+
     @ExceptionHandler(AiAdvice.ProviderFailure.class)
     public ResponseEntity<ApiError> providerFailed() {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiError.of("AI_PROVIDER_FAILED", "AI advice is temporarily unavailable"));

@@ -159,6 +159,9 @@ class ProductOperationsTests extends PostgresTestSupport {
         mvc.perform(post("/api/v1/ai/jobs").header("Authorization", teacherToken).contentType("application/json")
                 .content("{\"topic\":\"Algebra\",\"count\":1,\"language\":\"EN\",\"difficulty\":\"EASY\",\"types\":[\"NUMERIC\"]}"))
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_NOT_CONFIGURED"));
+        mvc.perform(post("/api/v1/ai/advice/analytics?async=true").header("Authorization", teacherToken).contentType("application/json")
+                .content("{\"quizId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_NOT_CONFIGURED"));
         notifications.add(teacher, Notifications.Type.QUIZ_MODERATION_NOTICE, null, "fixture");
         notifications.add(teacher, Notifications.Type.QUIZ_MODERATION_NOTICE, null, "fixture");
         var id = notifications.list(teacher, 0, 20).page().getContent().getFirst().id();
@@ -175,7 +178,9 @@ class ProductOperationsTests extends PostgresTestSupport {
                 null, List.of("fixture"), false, null, null, null, null, null, null, null);
         var provider = new QuizAiProvider() {
             @Override public boolean configured() { return true; }
+            @Override public boolean supportsAdvice() { return true; }
             @Override public List<TypedQuestion> suggest(AiAuthoring.Request input, String text) { return List.of(choice); }
+            @Override public String adviseInBackground(AiAdvice.Context context) { return "Try another example with the class."; }
         };
         var submitted = new ArrayList<Runnable>();
         var ai = new AiAuthoring(jdbc, provider, json, transactions, submitted::add);
@@ -203,6 +208,16 @@ class ProductOperationsTests extends PostgresTestSupport {
 
         var saturated = new AiAuthoring(jdbc, provider, json, transactions, task -> { throw new RejectedExecutionException(); });
         assertThat(saturated.generate(owner, request, null).errorCode()).isEqualTo("AI_QUEUE_FULL");
+
+        var advice = ai.advise(owner, new AiAdvice.Grading(5, "Private fixture excerpt"));
+        assertThat(advice.status()).isEqualTo(AiAuthoring.Status.PENDING);
+        submitted.removeFirst().run();
+        assertThat(ai.adviceJob(owner, advice.id()).advice()).isEqualTo("Try another example with the class.");
+        assertThatThrownBy(() -> ai.adviceJob(outsider, advice.id())).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> ai.job(owner, advice.id())).isInstanceOf(ResourceNotFoundException.class);
+        jdbc.sql("update ai_jobs set created_at = now() - interval '2 hours' where id = :id").param("id", advice.id()).update();
+        ai.recover();
+        assertThatThrownBy(() -> ai.adviceJob(owner, advice.id())).isInstanceOf(ResourceNotFoundException.class);
         var report = new ByteArrayOutputStream();
         try (var zip = new java.util.zip.ZipOutputStream(report)) {
             zip.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));

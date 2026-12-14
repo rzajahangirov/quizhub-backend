@@ -59,6 +59,11 @@ public class GeminiQuizProvider implements QuizAiProvider {
         return generate(AiPrompts.advice(context), json.writeValueAsString(context), false, ADVICE_TOKENS, ADVICE_TIMEOUT);
     }
 
+    @Override
+    public String adviseInBackground(AiAdvice.Context context) {
+        return generate(AiPrompts.advice(context), json.writeValueAsString(context), false, ADVICE_TOKENS, AUTHORING_TIMEOUT);
+    }
+
     private String generate(String instructions, String input, boolean jsonOutput, int maxTokens, Duration timeout) {
         var generation = new LinkedHashMap<String, Object>();
         generation.put("maxOutputTokens", maxTokens);
