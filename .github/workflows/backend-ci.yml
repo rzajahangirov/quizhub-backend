@@ -3,22 +3,54 @@ name: Backend CI
 on:
   pull_request:
   push:
-    branches:
-      - main
-      - develop
-      - 'feature/**'
+    branches: [main, develop, 'feature/**']
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      release_artifact:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ inputs.revision || github.ref }}
+  cancel-in-progress: ${{ !inputs.release_artifact }}
+
 jobs:
   verify:
+    name: Verify backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
+      IMAGE: quizhub-backend:verified
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Checkout release workflow controls
+        if: ${{ inputs.release_artifact }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-controls
+          persist-credentials: false
+      - name: Select verification tools
+        shell: bash
+        run: |
+          controls="$PWD"
+          if [[ -d .release-controls ]]; then
+            controls="$PWD/.release-controls"
+            test_file=src/test/java/com/quizapp/backend/MigrationCompatibilityTests.java
+            if [[ ! -f "$test_file" ]]; then cp "$controls/$test_file" "$test_file"; fi
+          fi
+          echo "CI_CONTROLS=$controls" >> "$GITHUB_ENV"
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -28,10 +60,39 @@ jobs:
             pom.xml
             .mvn/wrapper/maven-wrapper.properties
             .github/maven-settings.xml
-      - name: Verify with Maven
+      - name: Check migrations, contract and workflows
         env:
-          MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
-        run: ./mvnw -B -ntp --settings .github/maven-settings.xml verify
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 "$CI_CONTROLS/scripts/ci/check_contract.py"
+          bash "$CI_CONTROLS/scripts/ci/check-migrations.sh"
+          git diff --check HEAD^ HEAD
+          docker run --rm -v "$CI_CONTROLS:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+          DB_PASSWORD=ci-placeholder JWT_SECRET=ci-placeholder docker compose config --quiet
+          for script in "$CI_CONTROLS"/scripts/ci/*.sh "$CI_CONTROLS"/ops/cicd/*.sh; do bash -n "$script"; done
+          python3 -m unittest discover -s "$CI_CONTROLS/scripts/ci" -p 'test_*.py'
+      - name: Scan source and changed commits for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          scanner=zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          docker run --rm -v "$PWD:/repo:ro" "$scanner" dir /repo --redact --no-banner
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            docker run --rm -v "$PWD:/repo:ro" -w /repo \
+              -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+              "$scanner" git . --log-opts="$BASE..HEAD" --redact --no-banner
+          fi
+      - name: Verify with Maven and PostgreSQL Testcontainers
+        run: |
+          ./mvnw -B -ntp --settings .github/maven-settings.xml \
+            -Dproject.build.outputTimestamp="$(git show -s --format=%ct HEAD)" verify
+      - name: Upload JUnit XML
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-junit
+          path: target/surefire-reports/TEST-*.xml
+          retention-days: 14
       - name: Report failed tests as annotations
         if: ${{ failure() }}
         run: |
@@ -54,4 +115,59 @@ jobs:
               for line in [line for line in output.splitlines() if 'Demo data' in line][:3]:
                   print('::warning title=Demo data log::' + escape(line[-900:]))
           PY
-      - run: docker build -t quizhub-backend:ci .
+      - name: Build image from the verified jar
+        run: |
+          epoch="$(git show -s --format=%ct HEAD)"
+          contract="$(git show HEAD:docs/api/product-expansion-v2.openapi.yaml | sha256sum | cut -d ' ' -f 1)"
+          migrations="$(bash "$CI_CONTROLS/ops/cicd/migration-fingerprint.sh" HEAD)"
+          version="$(git ls-tree --name-only HEAD:src/main/resources/db/migration | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1)"
+          [[ "$version" =~ ^[1-9][0-9]*$ ]]
+          touch -d "@$epoch" target/quiz-app-backend-0.0.1-SNAPSHOT.jar
+          docker build --provenance=false --file "$CI_CONTROLS/Dockerfile" --platform linux/amd64 --tag "$IMAGE" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.created=$(git show -s --format=%cI HEAD)" \
+            --label "org.quizhub.openapi.sha256=$contract" \
+            --label "org.quizhub.migrations.sha256=$migrations" \
+            --label "org.quizhub.migrations.version=$version" \
+            --label 'org.opencontainers.image.title=QuizHub Backend' .
+          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = '10001:10001'
+          mkdir -p target/release
+          docker save -o target/release/image.tar "$IMAGE"
+      - name: Scan OS and Java packages and generate an SBOM
+        run: |
+          scanner=aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
+          mkdir -p "$RUNNER_TEMP/trivy"
+          common=(--rm -v "$RUNNER_TEMP/trivy:/cache" -v "$PWD/target/release:/scan" "$scanner" --cache-dir /cache --quiet)
+          docker run "${common[@]}" image --input /scan/image.tar --timeout 8m \
+            --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json
+          docker run "${common[@]}" image --input /scan/image.tar --timeout 4m \
+            --format cyclonedx --output /scan/sbom.cdx.json
+          python3 "$CI_CONTROLS/scripts/ci/check_vulnerabilities.py" target/release/vulnerabilities.json
+      - name: Upload image security reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-image-security
+          path: |
+            target/release/vulnerabilities.json
+            target/release/sbom.cdx.json
+          retention-days: 14
+      - name: Archive the verified candidate
+        if: ${{ inputs.release_artifact }}
+        run: |
+          gzip -n target/release/image.tar
+          cd target/release
+          sha256sum image.tar.gz > image.sha256
+      - name: Save the exact tested image
+        if: ${{ inputs.release_artifact }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-candidate
+          path: |
+            target/release/image.tar.gz
+            target/release/image.sha256
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

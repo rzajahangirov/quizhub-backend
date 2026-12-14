@@ -1,0 +1,44 @@
+schemaVersion: '2.2'
+description: Activate an approved QuizHub image by digest on its assigned environment
+parameters:
+  Revision:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^[a-f0-9]{40}$'
+  Digest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[a-f0-9]{64}$'
+  Environment:
+    type: String
+    interpolationType: ENV_VAR
+    allowedValues: [staging, production]
+  Operation:
+    type: String
+    interpolationType: ENV_VAR
+    allowedValues: [deploy, rollback]
+  Generation:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^[0-9]{20}-[0-9]{20}$'
+  ExpectedCurrentDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^(none|sha256:[a-f0-9]{64})$'
+mainSteps:
+  - action: aws:runShellScript
+    name: deployQuizHub
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '720'
+      runCommand:
+        - |
+          set -eu
+          case "$SSM_Environment" in
+            staging) runner=/opt/quizhub/scripts/deploy-image.sh ;;
+            production) runner=/opt/quizhub-production/scripts/deploy-image.sh ;;
+            *) exit 10 ;;
+          esac
+          exec "$runner" "$SSM_Revision" "$SSM_Digest" "$SSM_Environment" "$SSM_Operation" \
+            "$SSM_Generation" "$SSM_ExpectedCurrentDigest"
