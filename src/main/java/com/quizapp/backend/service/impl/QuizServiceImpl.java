@@ -14,6 +14,7 @@ import com.quizapp.backend.repository.QuizRepository;
 import com.quizapp.backend.repository.QuizVersionRepository;
 import com.quizapp.backend.repository.TeacherRepository;
 import com.quizapp.backend.service.QuizDraftAccess;
+import com.quizapp.backend.service.ProductQuizRules;
 import com.quizapp.backend.service.QuizService;
 import com.quizapp.backend.service.QuizViews;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ public class QuizServiceImpl implements QuizService {
     private final OptionRepository options;
     private final QuizDraftAccess access;
     private final QuizViews views;
+    private final ProductQuizRules productRules;
 
     @Override
     public Page<QuizDtos.Summary> list(UUID teacher, String query, QuizStatus status, int page, int size) {
@@ -112,6 +114,7 @@ public class QuizServiceImpl implements QuizService {
         if (input.getShowAnswerReview() != null) {
             draft.setShowAnswerReview(input.getShowAnswerReview());
         }
+        productRules.apply(draft, input);
         versions.flush();
         return views.version(draft);
     }

@@ -16,13 +16,13 @@ public class AnalyticsRepository {
     public Totals totals(UUID versionId) {
         return jdbc.sql("""
                 select count(*) completed, max(score) best,
-                    avg(score * 100.0 / total_questions) average_percent,
-                    count(*) filter (where score * 100 < total_questions * 50) below50,
-                    count(*) filter (where score * 100 >= total_questions * 50
-                                       and score * 100 < total_questions * 80) middle,
-                    count(*) filter (where score * 100 >= total_questions * 80) at_least80
+                    avg(coalesce(earned_points, score) * 100.0 / coalesce(max_points, total_questions)) average_percent,
+                    count(*) filter (where coalesce(earned_points, score) * 100 < coalesce(max_points, total_questions) * 50) below50,
+                    count(*) filter (where coalesce(earned_points, score) * 100 >= coalesce(max_points, total_questions) * 50
+                                       and coalesce(earned_points, score) * 100 < coalesce(max_points, total_questions) * 80) middle,
+                    count(*) filter (where coalesce(earned_points, score) * 100 >= coalesce(max_points, total_questions) * 80) at_least80
                 from attempts
-                where quiz_version_id = :version and status in ('SUBMITTED', 'TIMED_OUT')
+                where quiz_version_id = :version and status in ('SUBMITTED', 'TIMED_OUT') and grading_status is distinct from 'PENDING' and assignment_id is null
                 """).param("version", versionId).query((rs, row) ->
                 new Totals(rs.getLong("completed"), rs.getObject("best", Integer.class),
                         rs.getBigDecimal("average_percent"), rs.getLong("below50"),
@@ -37,7 +37,7 @@ public class AnalyticsRepository {
                 from questions q
                 join attempt_answers aa on aa.question_id = q.id and aa.quiz_version_id = q.quiz_version_id
                 join attempts a on a.id = aa.attempt_id and a.quiz_version_id = aa.quiz_version_id
-                where q.quiz_version_id = :version and a.status in ('SUBMITTED', 'TIMED_OUT')
+                where q.quiz_version_id = :version and a.status in ('SUBMITTED', 'TIMED_OUT') and a.grading_status is distinct from 'PENDING' and a.assignment_id is null
                 group by q.id, q.text, q.position
                 order by error_rate desc, q.position, q.id
                 """).param("version", versionId).query((rs, row) -> new AnalyticsDtos.QuestionStats(

@@ -130,7 +130,7 @@
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>
 			<artifactId>pdfbox</artifactId>
-			<version>3.0.4</version>
+			<version>3.0.8</version>
 		</dependency>
 
 		<!-- ==================== TEST ==================== -->
@@ -159,6 +159,21 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-csv</artifactId>
+            <version>1.14.1</version>
+        </dependency>
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>3.15.3</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>6.0.0</version>
+        </dependency>
 	</dependencies>
 
 	<build>
@@ -210,6 +225,18 @@
 						</configuration>
 					</execution>
 				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<!-- A developer's .env may hold a real AI key; tests opt in to a provider explicitly. -->
+						<AI_PROVIDER>none</AI_PROVIDER>
+						<!-- Demo data would leak into the shared test database; its own test enables it explicitly. -->
+						<APP_DEMO_DATA_ENABLED>false</APP_DEMO_DATA_ENABLED>
+					</systemPropertyVariables>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>

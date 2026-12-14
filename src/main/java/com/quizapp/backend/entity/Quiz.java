@@ -49,6 +49,9 @@ public class Quiz extends TimestampedEntity {
     @Column(nullable = false, columnDefinition = "quiz_status")
     private QuizStatus status = QuizStatus.DRAFT;
 
+    @Column(name = "public_hidden", nullable = false)
+    private boolean publicHidden;
+
     @Column(name = "archived_at")
     private Instant archivedAt;
 }

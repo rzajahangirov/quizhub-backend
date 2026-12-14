@@ -12,6 +12,7 @@ import java.util.UUID;
 public interface TeacherRepository extends JpaRepository<Teacher, UUID> {
     Optional<Teacher> findByEmail(String email);
     boolean existsByEmail(String email);
+    boolean existsByIdAndSuspendedFalseAndAuthVersionAndRole(UUID id, long authVersion, com.quizapp.backend.enums.UserRole role);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Teacher t where t.id = :id")

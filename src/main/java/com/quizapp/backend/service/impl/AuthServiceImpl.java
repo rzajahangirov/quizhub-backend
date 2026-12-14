@@ -5,6 +5,7 @@ import com.quizapp.backend.dtos.auth.request.RegisterRequestDto;
 import com.quizapp.backend.dtos.auth.response.AuthResponseDto;
 import com.quizapp.backend.dtos.user.response.UserResponseDto;
 import com.quizapp.backend.entity.Teacher;
+import com.quizapp.backend.enums.UserRole;
 import com.quizapp.backend.exception.BusinessRuleException;
 import com.quizapp.backend.exception.DuplicateResourceException;
 import com.quizapp.backend.exception.InvalidCredentialsException;
@@ -43,6 +44,16 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public UserResponseDto register(RegisterRequestDto request) {
+        return registerAccount(request, UserRole.TEACHER);
+    }
+
+    @Override
+    @Transactional
+    public UserResponseDto registerStudent(RegisterRequestDto request) {
+        return registerAccount(request, UserRole.STUDENT);
+    }
+
+    private UserResponseDto registerAccount(RegisterRequestDto request, UserRole role) {
         int bytes = passwordBytes(request.password());
         if (bytes < 12 || bytes > 72) {
             throw new BusinessRuleException("Password must be between 12 and 72 UTF-8 bytes");
@@ -54,6 +65,7 @@ public class AuthServiceImpl implements AuthService {
         var teacher = new Teacher();
         teacher.setName(request.name());
         teacher.setEmail(email);
+        teacher.setRole(role);
         teacher.setPasswordHash(passwords.encode(request.password()));
         try {
             return user(teachers.saveAndFlush(teacher));
@@ -73,7 +85,7 @@ public class AuthServiceImpl implements AuthService {
         }
         Teacher teacher = teachers.findByEmail(normalizeEmail(request.email())).orElse(null);
         String hash = teacher == null ? missingAccountHash : teacher.getPasswordHash();
-        if (!passwords.matches(request.password(), hash) || teacher == null) {
+        if (!passwords.matches(request.password(), hash) || teacher == null || teacher.isSuspended()) {
             throw new InvalidCredentialsException("Invalid credentials");
         }
         return session(refreshTokens.issue(teacher));
@@ -93,12 +105,12 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public UserResponseDto profile(UUID teacherId) {
         return teachers.findById(teacherId).map(AuthServiceImpl::user)
-                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
     }
 
     private Session session(RefreshTokenService.Issued issued) {
         Teacher teacher = issued.teacher();
-        var response = new AuthResponseDto(jwt.issue(teacher.getId()), "Bearer", jwt.lifetimeSeconds(), user(teacher));
+        var response = new AuthResponseDto(jwt.issue(teacher.getId(), teacher.getRole(), teacher.getAuthVersion()), "Bearer", jwt.lifetimeSeconds(), user(teacher));
         return new Session(response, issued.token(), issued.expiresAt());
     }
 

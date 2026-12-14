@@ -20,6 +20,8 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import com.quizapp.backend.dtos.product.TypedQuestion;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -93,4 +95,30 @@ public class AttemptAnswer {
 
     @Column(name = "answered_at")
     private Instant answeredAt;
+
+    @Column(name = "first_answered_at")
+    private Instant firstAnsweredAt;
+
+    @Column(name = "typed_question", nullable = false)
+    private boolean typedQuestion;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "product_answer", columnDefinition = "jsonb")
+    private TypedQuestion.Answer productAnswer;
+
+    @Column(nullable = false)
+    private boolean flagged;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal earnedPoints;
+
+    @Column(nullable = false)
+    private int gradeRevision;
+
+    @Column(columnDefinition = "text")
+    private String gradeFeedback;
+
+    public boolean answered() {
+        return optionId != null || productAnswer != null;
+    }
 }

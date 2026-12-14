@@ -1,6 +1,7 @@
 package com.quizapp.backend.service;
 
 import com.quizapp.backend.dtos.quiz.QuizDtos;
+import com.quizapp.backend.dtos.product.QuizPolicy;
 import com.quizapp.backend.entity.Option;
 import com.quizapp.backend.entity.Question;
 import com.quizapp.backend.entity.Quiz;
@@ -31,7 +32,7 @@ public class QuizViews {
         return new QuizDtos.Version(version.getId(), version.getVersionNumber(), version.getStatus(),
                 version.getTitle(), version.getDescription(), version.getCategory(), version.getTimeLimitSec(),
                 version.isShuffleQuestions(), version.isShuffleOptions(), version.isShowLeaderboard(),
-                version.isShowAnswerReview(), version.getRevision(), version.getPublishedAt(), questions(version.getId()));
+                version.isShowAnswerReview(), version.getRevision(), version.getPublishedAt(), questions(version.getId()), QuizPolicy.of(version));
     }
 
     public List<QuizDtos.QuestionView> questions(UUID versionId) {
@@ -47,7 +48,7 @@ public class QuizViews {
                 .map(option -> new QuizDtos.OptionView(option.getId(), option.getText(), option.getPosition(), option.isCorrect()))
                 .toList();
         return new QuizDtos.QuestionView(question.getId(), question.getText(), question.getExplanation(),
-                question.getPosition(), choices);
+                question.getPosition(), choices, question.getTyped(), question.getAnswerScope());
     }
 
     public static QuizDtos.VersionSummary summary(QuizVersion version) {
