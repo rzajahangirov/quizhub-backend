@@ -32,4 +32,26 @@ jobs:
         env:
           MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
         run: ./mvnw -B -ntp --settings .github/maven-settings.xml verify
+      - name: Report failed tests as annotations
+        if: ${{ failure() }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          def escape(text, prop=False):
+              text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              return text.replace(':', '%3A').replace(',', '%2C') if prop else text
+
+          for path in sorted(glob.glob('target/surefire-reports/TEST-*.xml')):
+              suite = ET.parse(path).getroot()
+              for case in suite.iter('testcase'):
+                  for problem in case.findall('failure') + case.findall('error'):
+                      title = escape(case.get('classname', '').rsplit('.', 1)[-1] + '.' + case.get('name', ''), True)
+                      detail = (problem.get('message') or problem.text or '').strip()[:1500]
+                      print('::error title=' + title + '::' + escape(detail))
+              output = ''.join(node.text or '' for node in suite.iter('system-out'))
+              for line in [line for line in output.splitlines() if 'Demo data' in line][:3]:
+                  print('::warning title=Demo data log::' + escape(line[-900:]))
+          PY
       - run: docker build -t quizhub-backend:ci .
