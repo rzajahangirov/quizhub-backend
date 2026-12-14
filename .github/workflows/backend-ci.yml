@@ -64,13 +64,21 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          python3 "$CI_CONTROLS/scripts/ci/check_contract.py"
-          bash "$CI_CONTROLS/scripts/ci/check-migrations.sh"
-          git diff --check HEAD^ HEAD
-          docker run --rm -v "$CI_CONTROLS:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
-          DB_PASSWORD=ci-placeholder JWT_SECRET=ci-placeholder docker compose config --quiet
-          for script in "$CI_CONTROLS"/scripts/ci/*.sh "$CI_CONTROLS"/ops/cicd/*.sh; do bash -n "$script"; done
-          python3 -m unittest discover -s "$CI_CONTROLS/scripts/ci" -p 'test_*.py'
+          # Name the failing check in an annotation; the job log itself needs authenticated access.
+          check() {
+            "$@" && return
+            local code=$?
+            echo "::error title=Check failed with exit ${code}::$*"
+            return "$code"
+          }
+          check python3 "$CI_CONTROLS/scripts/ci/check_contract.py"
+          check bash "$CI_CONTROLS/scripts/ci/check-migrations.sh"
+          check git diff --check HEAD^ HEAD
+          check docker run --rm -v "$CI_CONTROLS:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}{{"\n"}}{{end}}'
+          DB_PASSWORD=ci-placeholder JWT_SECRET=ci-placeholder check docker compose config --quiet
+          for script in "$CI_CONTROLS"/scripts/ci/*.sh "$CI_CONTROLS"/ops/cicd/*.sh; do check bash -n "$script"; done
+          check python3 -m unittest discover -s "$CI_CONTROLS/scripts/ci" -p 'test_*.py'
       - name: Scan source and changed commits for secrets
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
