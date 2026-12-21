@@ -12,10 +12,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-IMAGE = "ghcr.io/rzajahangirov/quizhub-backend"
-SOURCE = "https://github.com/rzajahangirov/quizhub-backend"
+REPOSITORY = "rzajahangirov/quizhub-backend"
+IMAGE = f"ghcr.io/{REPOSITORY}"
+SOURCE = f"https://github.com/{REPOSITORY}"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
+GITHUB_ID = r"[1-9][0-9]{0,19}"
 V2_BASE = "326ffa4533bf8fa4ebef6cfef4a59bcc91476ade"
 READY_STATUSES = {"Pending", "InProgress", "Delayed"}
 
@@ -25,7 +27,7 @@ class ReleaseError(Exception):
 
 
 def validated(value, rule, field):
-    if not re.fullmatch(rule, value or ""):
+    if not isinstance(value, str) or not re.fullmatch(rule, value):
         raise ReleaseError(f"Missing or invalid {field}")
     return value
 
@@ -82,12 +84,17 @@ def select():
     if version:
         validated(version, r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", "version")
     source_run = os.getenv("SOURCE_RUN_ID", "")
+    reuse_published = environment == "staging" and action == "deploy" and bool(source_run)
     if action == "promote":
-        validated(source_run, r"[1-9][0-9]{0,19}", "successful staging run ID")
+        validated(source_run, GITHUB_ID, "successful staging run ID")
         if version:
             raise ReleaseError("Promotion reuses the staged image and does not assign new tags")
+    elif reuse_published:
+        validated(source_run, GITHUB_ID, "successful publish-only run ID")
+        if version:
+            raise ReleaseError("Staging reuse does not assign new tags")
     elif source_run:
-        raise ReleaseError("The source run is only accepted for promotion")
+        raise ReleaseError("The source run is only accepted for staging deploy or production promotion")
     digest = os.getenv("ROLLBACK_DIGEST", "")
     current = os.getenv("EXPECTED_CURRENT_DIGEST", "")
     if action == "rollback":
@@ -109,7 +116,7 @@ def select():
             run("git", "check-ref-format", "refs/heads/" + branch)
             run("git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/" + branch)
     output(commit=commit, target=environment, action=action, version=version, rollback_digest=digest,
-           expected_current=current or "none", source_run=source_run)
+           expected_current=current or "none", source_run=source_run, reuse_published=str(reuse_published).lower())
     summary(f"Selected {environment} {action}, commit `{commit}`")
 
 
@@ -188,6 +195,61 @@ def github_api(path):
                                                   "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response)
+
+
+def verify_publish_run():
+    run_id = validated(os.environ["SOURCE_RUN_ID"], GITHUB_ID, "publish-only run ID")
+    path = "/actions/runs/" + run_id
+    source = github_api(path)
+    if (str(source["id"]) != run_id or source["path"] != ".github/workflows/backend-release.yml"
+            or source["head_branch"] != "main" or source["event"] != "workflow_dispatch"
+            or source["status"] != "completed" or source["conclusion"] != "success"
+            or source["repository"]["full_name"] != REPOSITORY
+            or source["head_repository"]["full_name"] != REPOSITORY):
+        raise ReleaseError("Staging reuse requires a successful main-controlled Backend Release in this repository")
+
+    attempt = validated(str(source["run_attempt"]), GITHUB_ID, "source run attempt")
+    jobs = github_api(f"{path}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    conclusions = {job["name"]: job["conclusion"] for job in jobs}
+    if (conclusions.get("Check release authorization") != "success"
+            or conclusions.get("verify / Verify backend") != "success"
+            or conclusions.get("Publish immutable backend image") != "success"
+            or conclusions.get("Deploy to approved environment") != "skipped"):
+        raise ReleaseError("Source run must verify and publish the image without deploying it")
+
+    artifacts = github_api(path + "/artifacts?name=backend-release-manifest")["artifacts"]
+    if (len(artifacts) != 1 or artifacts[0]["name"] != "backend-release-manifest"
+            or artifacts[0]["expired"] is not False):
+        raise ReleaseError("Source run must have one unexpired release manifest artifact")
+    artifact = artifacts[0]
+    validated(artifact.get("digest"), DIGEST, "release manifest archive digest")
+    output(artifact_id=validated(str(artifact["id"]), GITHUB_ID, "release manifest artifact ID"))
+
+
+def reuse_published_image():
+    run_id = validated(os.environ["SOURCE_RUN_ID"], GITHUB_ID, "publish-only run ID")
+    commit = validated(os.environ["RELEASE_COMMIT"], SHA, "commit")
+    manifest = json.loads(Path("published-manifest/release-manifest.json").read_bytes())
+    if (manifest["run"] != run_id or manifest["target"] != "publish" or manifest["commit"] != commit
+            or manifest["repository"] != SOURCE or manifest["platform"] != "linux/amd64"):
+        raise ReleaseError("Published manifest does not match the selected source run and staging commit")
+
+    reference = validated(manifest["image"], re.escape(IMAGE) + "@" + DIGEST, "published image")
+    run("docker", "pull", "--platform", "linux/amd64", reference)
+    image = inspect_image(reference)
+    if reference not in image.get("RepoDigests", []):
+        raise ReleaseError("Registry image does not have the verified manifest digest")
+    verify_image(image, commit)
+    labels = image["Config"]["Labels"]
+    if (manifest["openapi_sha256"] != labels["org.quizhub.openapi.sha256"]
+            or manifest["migrations_sha256"] != labels["org.quizhub.migrations.sha256"]
+            or manifest["flyway_version"] != labels["org.quizhub.migrations.version"]):
+        raise ReleaseError("Published manifest fingerprints do not match the registry image")
+
+    manifest.update(run=os.environ["GITHUB_RUN_ID"], target="staging", source_run=run_id)
+    Path("release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
+    output(image=reference)
+    summary(f"Staging will use verified image `{reference}` from publish-only run {run_id}")
 
 
 def promote():
@@ -320,10 +382,12 @@ def deploy():
 
 
 if __name__ == "__main__":
+    commands = {"select": select, "publish": publish, "verify-publish-run": verify_publish_run,
+                "reuse-published-image": reuse_published_image, "promote": promote, "deploy": deploy}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("select", "publish", "promote", "deploy"))
+    parser.add_argument("command", choices=commands)
     try:
-        {"select": select, "publish": publish, "promote": promote, "deploy": deploy}[parser.parse_args().command]()
+        commands[parser.parse_args().command]()
     except (ReleaseError, urllib.error.URLError, KeyError, OSError, ValueError) as error:
         if isinstance(error, ReleaseError):
             parser.exit(1, f"{error}\n")
